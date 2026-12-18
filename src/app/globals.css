@@ -1,26 +1,58 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --background: #101418;
+  --surface: #171d23;
+  --surface-raised: #222a32;
+  --border: #35434f;
+  --text: #f1f4f6;
+  --muted: #b9c4cd;
+  --accent: #52d6a0;
+  --gold: #e5bc68;
 }
 
 @theme inline {
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-mint: var(--accent);
+  --color-gold: var(--gold);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+* { box-sizing: border-box; }
+html { background: var(--background); }
+body { margin: 0; background: var(--background); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+button, input, textarea, select { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+::selection { background: #52d6a059; }
+:focus-visible { outline: 2px solid #a9d8ff; outline-offset: 3px; }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.hero-card {
+  background: radial-gradient(circle at 85% 8%, #28443e 0, transparent 38%), linear-gradient(145deg, #1a2a2b 0%, #1b242b 55%, #1a2028 100%);
+}
+.summit-card {
+  background: linear-gradient(135deg, #2b2d27 0%, #1b2426 50%, #172328 100%);
+}
+.progress-track { background: #35434f; }
+.progress-fill { background: var(--accent); }
+.field { width: 100%; min-height: 48px; border: 1px solid #627380; border-radius: 12px; background: #222a32; color: #f1f4f6; padding: 11px 14px; outline: none; }
+.field:focus { border-color: #a9d8ff; box-shadow: 0 0 0 2px #a9d8ff33; }
+.field::placeholder { color: #98a6b2; }
+.card { border: 1px solid #35434f; border-radius: 16px; background: #171d23; }
+.action { min-height: 52px; border-radius: 14px; background: var(--accent); color: #0b2118; font-weight: 700; }
+.action:hover { background: #70e0b3; }
+.action:active { background: #35b980; }
+.quiet-action { min-height: 44px; color: var(--accent); font-weight: 600; }
+.quiet-action:hover { color: #8ce8c1; }
+.muted-button { min-height: 44px; border: 1px solid #627380; border-radius: 12px; color: var(--text); }
+.muted-button:hover { background: #29343e; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress-fill { transition: width 220ms ease; }
+  .action, .muted-button { transition: background-color 150ms ease; }
 }

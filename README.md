@@ -1,36 +1,29 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Life RPG Web
 
-## Getting Started
+Мобільна вебверсія Life RPG на Next.js App Router, React, TypeScript і Tailwind CSS. Це окремий локальний проєкт поруч із застосунком SwiftUI. Продуктові документи збережено в [`docs/`](docs/).
 
-First, run the development server:
+## Запуск
+
+Потрібні Node.js 20.9+ і pnpm. З каталогу проєкту:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Відкрийте [http://localhost:3000](http://localhost:3000). Для production-збірки доступні `pnpm build` і `pnpm start`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Що реалізовано
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Онбординг із локальним профілем, баченням, першим квестом та одноразовою стартовою нагородою.
+- Головна, квести, герой і «Мій шлях» з нижньою навігацією на телефоні та бічною на широкому екрані.
+- Разові, щоденні й вибрані дні повторювані квести; виконання й скасування з подієвим обліком EXP і Gold.
+- Формула рівнів і щоденний ліміт 200 EXP від квестів, як у Swift-версії.
+- Цілі, етапи, прогрес, редагування, архівування та відновлення. Етапи не нараховують EXP.
+- Дані в `localStorage` поточного браузера; у production service worker кешує оболонку застосунку для повторного відкриття без мережі.
 
-## Learn More
+## Межі поточної версії
 
-To learn more about Next.js, take a look at the following resources:
+Вебдані не синхронізуються зі SwiftData на iPhone. Видалення даних браузера видалить прогрес. Імпорт/експорт, серверний обліковий запис, синхронізація, тренування та магазин ще не реалізовані. Інтерфейс зараз українською; англійська й російська локалізації лишаються наступним етапом.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Цей проєкт створено локально. Його не додано до GitHub-репозиторію Swift-версії.
