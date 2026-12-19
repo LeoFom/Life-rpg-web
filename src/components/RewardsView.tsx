@@ -17,6 +17,7 @@ export function RewardsView({ game, back, update }: {
   const gold = wallet(game.events).gold;
   const questCount = game.events.filter((event) => event.kind === "quest").length - game.events.filter((event) => event.kind === "questUndo").length;
   const completedMilestones = game.milestones.filter((item) => item.completedAt && !item.archived).length;
+  const trainingCount = game.sessions.filter((item) => item.status === "completed").length;
   const achievements = [
     { title: "Початок шляху", detail: "Створити героя", unlocked: !!game.profile },
     { title: "Перший крок", detail: "Виконати перший квест", unlocked: questCount >= 1 },
@@ -24,6 +25,8 @@ export function RewardsView({ game, back, update }: {
     { title: "Довгий шлях", detail: "Виконати 25 квестів", unlocked: questCount >= 25 },
     { title: "Своя вершина", detail: "Створити першу ціль", unlocked: game.goals.length >= 1 },
     { title: "Контрольна точка", detail: "Завершити перший етап цілі", unlocked: completedMilestones >= 1 },
+    { title: "Перше тренування", detail: "Завершити тренування з фактичним підходом", unlocked: trainingCount >= 1 },
+    { title: "Послідовність", detail: "Завершити 25 тренувань", unlocked: trainingCount >= 25 },
   ];
 
   function add(event: FormEvent) {

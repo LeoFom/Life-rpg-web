@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./Icon";
 import { RewardsView } from "./RewardsView";
 import { SettingsView } from "./SettingsView";
 import { SkillsView } from "./SkillsView";
+import { TrainingView } from "./TrainingView";
 import { QuestManagerView } from "./QuestManagerView";
 import {
   completeQuest, createGame, ensureTodayOccurrences, goalProgress, levelProgress,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/game";
 import { getGameSnapshot, getServerGameSnapshot, subscribeGame, updateGame } from "@/lib/gameStore";
 
-type Tab = "home" | "quests" | "character" | "path" | "rewards" | "settings" | "skills";
+type Tab = "home" | "quests" | "character" | "path" | "training" | "rewards" | "settings" | "skills";
 type Modal = { type: "quest"; questId?: string; templateId?: string } | { type: "vision" } | { type: "goal"; goalId?: string } | { type: "milestone"; goalId: string; milestoneId?: string };
 
 const nav: { id: Tab; label: string; icon: IconName }[] = [
@@ -22,6 +23,7 @@ const nav: { id: Tab; label: string; icon: IconName }[] = [
   { id: "quests", label: "Квести", icon: "quests" },
   { id: "character", label: "Герой", icon: "hero" },
   { id: "path", label: "Мій шлях", icon: "path" },
+  { id: "training", label: "Розвиток", icon: "training" },
 ];
 
 function ProgressBar({ value, label }: { value: number; label: string }) {
@@ -194,6 +196,7 @@ export default function LifeRPG() {
     quests: { title: "Квести", subtitle: "Кроки, які рухають вперед" },
     character: { title: "Герой", subtitle: "Твоя історія в цифрах" },
     path: { title: "Мій шлях", subtitle: "Бачення, цілі та етапи" },
+    training: { title: "Тренування", subtitle: "Плануй, записуй і бач свій поступ" },
     rewards: { title: "Нагороди", subtitle: "Досягнення й особисті бажання" },
     settings: { title: "Дані", subtitle: "Профіль і резервна копія" },
     skills: { title: "Навички", subtitle: "Досвід від реальних дій" },
@@ -204,6 +207,7 @@ export default function LifeRPG() {
     case "quests": content = <QuestManagerView game={game} addQuest={() => setModal({ type: "quest" })} toggle={toggleQuest} editQuest={(questId) => setModal({ type: "quest", questId })} editTemplate={(templateId) => setModal({ type: "quest", templateId })} archiveQuest={(id) => update((current) => ({ ...current, quests: current.quests.map((item) => item.id === id ? { ...item, archived: true } : item) }))} restoreQuest={(id) => update((current) => ({ ...current, quests: current.quests.map((item) => item.id === id ? { ...item, archived: false } : item) }))} archiveTemplate={(id) => update((current) => ({ ...current, templates: current.templates.map((item) => item.id === id ? { ...item, archived: true } : item) }))} restoreTemplate={(id) => update((current) => ensureTodayOccurrences({ ...current, templates: current.templates.map((item) => item.id === id ? { ...item, archived: false } : item) }))} />; break;
     case "character": content = <div className="space-y-6"><CharacterView state={game} /><div className="grid gap-3 sm:grid-cols-2"><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("skills")}>Мої навички<Icon name="chevron" className="h-5 w-5 text-muted" /></button><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("rewards")}>Нагороди та досягнення<Icon name="chevron" className="h-5 w-5 text-muted" /></button><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("settings")}>Профіль і дані<Icon name="chevron" className="h-5 w-5 text-muted" /></button></div></div>; break;
     case "path": content = <PathView state={game} goalId={goalId} setGoalId={setGoalId} setModal={setModal} changeGoal={(id, archived) => update((current) => ({ ...current, goals: current.goals.map((item) => item.id === id ? { ...item, archived } : item) }))} changeMilestone={changeMilestone} />; break;
+    case "training": content = <TrainingView game={game} update={update} />; break;
     case "rewards": content = <RewardsView game={game} back={() => setTab("character")} update={update} />; break;
     case "settings": content = <SettingsView game={game} back={() => setTab("character")} update={update} />; break;
     case "skills": content = <SkillsView game={game} back={() => setTab("character")} update={update} />; break;
@@ -213,7 +217,7 @@ export default function LifeRPG() {
   return <div className="min-h-dvh bg-background text-ink">
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-line bg-surface p-5 md:flex"><div className="flex items-center gap-3 px-2 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2b3933] text-gold"><Icon name="path" className="h-6 w-6" /></div><span className="text-xl font-bold tracking-tight">Life RPG</span></div><nav aria-label="Основна навігація" className="mt-10 space-y-1">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left font-medium ${selectedTab === item.id ? "bg-[#244437] text-mint" : "text-muted hover:bg-raised hover:text-ink"}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}</nav><p className="mt-auto px-3 text-xs leading-relaxed text-[#98a6b2]">Твій поступ зберігається локально в цьому браузері.</p></aside>
     <main className="mx-auto w-full max-w-[1140px] px-4 pb-[calc(106px+env(safe-area-inset-bottom))] pt-7 sm:px-6 md:pl-[calc(240px+32px)] md:pr-8 md:pb-12 md:pt-10"><header className="mb-7"><p className="text-sm font-medium text-mint">Life RPG</p><h1 className="mt-1 text-[clamp(2.25rem,8vw,3.25rem)] font-bold leading-tight tracking-tight">{goalId && tab === "path" ? "Ціль" : titles[tab].title}</h1><p className="mt-1 text-sm text-muted">{goalId && tab === "path" ? "Етапи твого шляху" : titles[tab].subtitle}</p></header><div className="max-w-[760px]">{error && <div role="alert" className="mb-5 rounded-xl border border-[#a26368] bg-[#3b2528] p-4 text-sm text-[#ffd9db]">{error}</div>}{content}</div></main>
-    <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#171d23]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"><div className="mx-auto grid max-w-lg grid-cols-4">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-medium ${selectedTab === item.id ? "text-mint" : "text-[#98a6b2]"}`}><Icon name={item.icon} className="h-6 w-6" /><span>{item.label}</span></button>)}</div></nav>
+    <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#171d23]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"><div className="mx-auto grid max-w-lg grid-cols-5">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[10px] font-medium ${selectedTab === item.id ? "text-mint" : "text-[#98a6b2]"}`}><Icon name={item.icon} className="h-6 w-6" /><span>{item.label}</span></button>)}</div></nav>
     {notice && <div role="status" className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 rounded-full border border-line bg-raised px-4 py-2 text-sm shadow-xl md:bottom-6">{notice}<button className="ml-3 text-mint" onClick={() => setNotice("")} aria-label="Закрити сповіщення">×</button></div>}
     {modal?.type === "quest" && <QuestForm key={modal.questId ?? modal.templateId ?? "new"} onClose={() => setModal(null)} onSave={saveQuest} skills={game.skills} goals={game.goals} initial={questInitial} />}
     {modal?.type === "vision" && <VisionForm initial={game.profile.vision} onClose={() => setModal(null)} onSave={(vision) => { update((current) => ({ ...current, profile: current.profile ? { ...current.profile, vision: vision.trim() } : null })); setModal(null); }} />}

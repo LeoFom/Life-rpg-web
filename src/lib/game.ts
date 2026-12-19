@@ -1,5 +1,6 @@
 export type Difficulty = "easy" | "normal" | "hard";
 export type RepeatRule = "once" | "daily" | "weekdays";
+import type { Exercise, TrainingProgram, TrainingSession } from "./training";
 
 export type Profile = {
   name: string;
@@ -64,7 +65,7 @@ export type Milestone = {
 export type RewardEvent = {
   id: string;
   sourceKey: string;
-  kind: "onboarding" | "quest" | "questUndo" | "purchase";
+  kind: "onboarding" | "quest" | "questUndo" | "purchase" | "training" | "trainingUndo";
   day: string;
   occurredAt: string;
   xpDelta: number;
@@ -95,7 +96,7 @@ export type Redemption = {
 };
 
 export type GameState = {
-  version: 3;
+  version: 4;
   profile: Profile | null;
   quests: Quest[];
   templates: QuestTemplate[];
@@ -106,10 +107,13 @@ export type GameState = {
   rewards: PersonalReward[];
   redemptions: Redemption[];
   skills: Skill[];
+  exercises: Exercise[];
+  programs: TrainingProgram[];
+  sessions: TrainingSession[];
 };
 
 export const emptyGame = (): GameState => ({
-  version: 3,
+  version: 4,
   profile: null,
   quests: [],
   templates: [],
@@ -120,6 +124,9 @@ export const emptyGame = (): GameState => ({
   rewards: [],
   redemptions: [],
   skills: [],
+  exercises: [],
+  programs: [],
+  sessions: [],
 });
 
 export function localDay(date = new Date()): string {
@@ -239,6 +246,11 @@ export function questXP(difficulty: Difficulty): number {
   return difficulty === "easy" ? 10 : difficulty === "hard" ? 50 : 25;
 }
 
+export function dailyRepeatXP(events: RewardEvent[], day: string): number {
+  return events.filter((event) => event.day === day && ["quest", "questUndo", "training", "trainingUndo"].includes(event.kind))
+    .reduce((sum, event) => sum + event.xpDelta, 0);
+}
+
 export function wallet(events: RewardEvent[]) {
   return {
     totalXP: Math.max(0, events.reduce((sum, event) => sum + event.xpDelta, 0)),
@@ -275,9 +287,7 @@ export function completeQuest(state: GameState, item: QuestItem): GameState {
   const nextNumber = item.quest.completionNumber + 1;
   const sourceKey = `quest:${item.quest.id}:${nextNumber}`;
   if (state.events.some((event) => event.sourceKey === sourceKey)) return state;
-  const used = state.events
-    .filter((event) => event.day === day && (event.kind === "quest" || event.kind === "questUndo"))
-    .reduce((sum, event) => sum + event.xpDelta, 0);
+  const used = dailyRepeatXP(state.events, day);
   const awardedXP = Math.min(questXP(item.quest.difficulty), Math.max(0, 200 - used));
   const gold = Math.floor(awardedXP / 10);
   const updated = {
