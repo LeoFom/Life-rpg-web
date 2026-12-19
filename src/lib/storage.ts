@@ -15,9 +15,10 @@ export function parseGame(raw: string): GameState {
   let data: unknown;
   try { data = JSON.parse(raw); }
   catch { throw new Error("Файл не містить коректний JSON."); }
-  if (!isRecord(data) || (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== 5)) {
+  if (!isRecord(data) || (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== 5 && data.version !== 6)) {
     throw new Error("Невідома версія резервної копії.");
   }
+  const version = data.version;
   if (data.profile !== null && (!isRecord(data.profile) || !isString(data.profile.name) || !isString(data.profile.vision))) {
     throw new Error("У файлі пошкоджено профіль.");
   }
@@ -52,12 +53,18 @@ export function parseGame(raw: string): GameState {
       && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 1 && Number(entry.plannedSets) <= 20)) ||
     !isList(data.sessions, (item) => isString(item.id) && isString(item.title) && ["draft", "active", "completed", "cancelled"].includes(String(item.status))
       && (data.version === 4 || item.linkedQuestId === null || isString(item.linkedQuestId))
+      && (version < 6 || (Number.isInteger(item.revision) && Number(item.revision) >= 0 && (item.correctedAt === null || isString(item.correctedAt))))
       && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && isString(entry.title) && measure(entry.measure)
         && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 0 && isList(entry.sets, setValid)))
   )) throw new Error("У файлі пошкоджено дані тренувань.");
-  if (data.version === 5 && (!isRecord(data.settings) || !["kg", "lb"].includes(String(data.settings.massUnit)) || !["km", "mi"].includes(String(data.settings.distanceUnit)))) {
+  if (data.version >= 5 && (!isRecord(data.settings) || !["kg", "lb"].includes(String(data.settings.massUnit)) || !["km", "mi"].includes(String(data.settings.distanceUnit)))) {
     throw new Error("У файлі пошкоджено налаштування одиниць.");
   }
+  const isDay = (value: unknown): value is string => isString(value) && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  if (data.version === 6 && (
+    !isList(data.journal, (item) => isString(item.id) && isDay(item.day) && ["note", "win", "lesson", "reflection"].includes(String(item.kind)) && isString(item.text) && typeof item.archived === "boolean" && isString(item.createdAt) && isString(item.updatedAt)) ||
+    !Array.isArray(data.restDays) || !data.restDays.every(isDay) || new Set(data.restDays).size !== data.restDays.length
+  )) throw new Error("У файлі пошкоджено календар або щоденник.");
   const migrateQuest = (item: RecordValue) => ({
     ...item,
     archived: item.archived === true,
@@ -66,7 +73,7 @@ export function parseGame(raw: string): GameState {
   });
   return {
     ...data,
-    version: 5,
+    version: 6,
     quests: (data.quests as RecordValue[]).map(migrateQuest),
     templates: (data.templates as RecordValue[]).map(migrateQuest),
     occurrences: (data.occurrences as RecordValue[]).map(migrateQuest),
@@ -79,8 +86,10 @@ export function parseGame(raw: string): GameState {
     skills: data.version >= 3 ? data.skills : [],
     exercises: data.version >= 4 ? data.exercises : [],
     programs: data.version >= 4 ? data.programs : [],
-    sessions: data.version >= 4 ? (data.sessions as RecordValue[]).map((item) => ({ ...item, linkedQuestId: data.version === 4 ? null : item.linkedQuestId })) : [],
-    settings: data.version === 5 ? data.settings : { massUnit: "kg", distanceUnit: "km" },
+    sessions: data.version >= 4 ? (data.sessions as RecordValue[]).map((item) => ({ ...item, linkedQuestId: version === 4 ? null : item.linkedQuestId, revision: version < 6 ? 0 : item.revision, correctedAt: version < 6 ? null : item.correctedAt })) : [],
+    settings: data.version >= 5 ? data.settings : { massUnit: "kg", distanceUnit: "km" },
+    journal: data.version === 6 ? data.journal : [],
+    restDays: data.version === 6 ? data.restDays : [],
   } as GameState;
 }
 

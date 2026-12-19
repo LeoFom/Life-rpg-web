@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { todayQuests, type GameSettings, type GameState } from "@/lib/game";
 import { getGameSnapshot } from "@/lib/gameStore";
 import {
   allExercises, builtInExercises, cancelTraining, canonicalDistance, canonicalMass, completedWorkSets,
-  displayDistance, displayMass, finishTraining, measureLabel, newTrainingSet, personalRecord,
-  plannedWorkSets, startTraining, validTrainingSet,
+  correctTraining, displayDistance, displayMass, finishTraining, measureLabel, newTrainingSet,
+  personalRecord, plannedWorkSets, startTraining, trainingAward, validTrainingSet,
   type Exercise, type Measure, type ProgramEntry, type SessionEntry, type TrainingProgram, type TrainingSession, type TrainingSet,
 } from "@/lib/training";
 
@@ -25,11 +25,11 @@ function NumberField({ label, value, min = 0, step = "1", className = "", onValu
   }} /></label>;
 }
 
-function SetRow({ entry, set, index, units, change, remove, notify }: { entry: SessionEntry; set: TrainingSet; index: number; units: GameSettings; change: (patch: Partial<TrainingSet>) => void; remove: () => void; notify: (message: string) => void }) {
+function SetRow({ entry, set, index, units, change, remove, notify }: { entry: SessionEntry; set: TrainingSet; index: number; units: GameSettings; change: (patch: Partial<TrainingSet>) => void; remove?: () => void; notify: (message: string) => void }) {
   const isReps = ["weightReps", "bodyweightReps", "addedReps", "assistedReps"].includes(entry.measure);
   const isWeight = ["weightReps", "addedReps", "assistedReps"].includes(entry.measure);
   return <div className="rounded-xl border border-line bg-raised p-3">
-    <div className="flex items-center justify-between gap-2"><span className="font-semibold">Підхід {index + 1}</span><button className="quiet-action px-2 text-sm" onClick={remove} aria-label={`Видалити підхід ${index + 1}`}>Видалити</button></div>
+    <div className="flex items-center justify-between gap-2"><span className="font-semibold">Підхід {index + 1}</span>{remove && <button className="quiet-action px-2 text-sm" onClick={remove} aria-label={`Видалити підхід ${index + 1}`}>Видалити</button>}</div>
     <div className="mt-2 grid grid-cols-2 gap-2"><label className="col-span-2 text-xs text-muted">Тип<select className="field mt-1 px-2 text-base" value={set.kind} onChange={(event) => change({ kind: event.target.value as TrainingSet["kind"], completed: false })}><option value="work">Робочий</option><option value="warmup">Розминка</option></select></label>
       {isWeight && <NumberField key={`${set.id}:mass:${units.massUnit}`} label={`${entry.measure === "assistedReps" ? "Допомога" : "Вага"}, ${units.massUnit}`} value={set.weightKg === null ? null : displayMass(set.weightKg, units.massUnit)} step="0.01" onValue={(value) => change({ weightKg: value === null ? null : canonicalMass(value, units.massUnit) })} />}
       {isReps && <NumberField label="Повторів" value={set.reps} className={isWeight ? "" : "col-span-2"} onValue={(reps) => change({ reps })} />}
@@ -90,6 +90,7 @@ function ProgramEditor({ game, initial, update, close, notify }: { game: GameSta
     if (update((state) => ({ ...state, programs: initial ? state.programs.map((item) => item.id === initial.id ? program : item) : [...state.programs, program] }))) { close(); notify("Програму збережено."); }
   }
   return <form onSubmit={save} className="card space-y-4 p-4"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold">{initial ? "Редагувати програму" : "Нова програма"}</h2><button type="button" className="quiet-action px-2" onClick={close}>Закрити</button></div>
+    {initial && <p className="text-sm text-muted">Зміни програми діятимуть для нових сесій. Записи в історії зберігають попередній план.</p>}
     <label className="block text-sm text-muted">Назва дня<input className="field mt-2" required maxLength={80} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Наприклад, Сила А" /></label>
     <label className="block text-sm text-muted">День тижня<select className="field mt-2" value={weekday} onChange={(event) => setWeekday(event.target.value)}><option value="">Без дня тижня</option>{days.map((day, index) => <option key={day} value={index}>{day}</option>)}</select></label>
     <div className="space-y-2">{entries.map((entry, index) => <div key={entry.id} className="flex items-center gap-2 rounded-xl border border-line p-2"><div className="min-w-0 flex-1"><p className="truncate font-semibold">{exercises.find((item) => item.id === entry.exerciseId)?.title ?? "Видалена вправа"}</p><p className="text-xs text-muted">Планових робочих підходів</p></div><input className="field w-20 px-2 text-center" type="number" min={1} max={20} aria-label={`Підходів: вправа ${index + 1}`} value={entry.plannedSets} onChange={(event) => setEntries((current) => current.map((item) => item.id === entry.id ? { ...item, plannedSets: Math.max(1, Math.min(20, Number(event.target.value) || 1)) } : item))} /><button type="button" className="quiet-action px-2" onClick={() => setEntries((current) => current.filter((item) => item.id !== entry.id))} aria-label={`Видалити вправу ${index + 1}`}>×</button></div>)}</div>
@@ -98,8 +99,43 @@ function ProgramEditor({ game, initial, update, close, notify }: { game: GameSta
   </form>;
 }
 
+function ProgramsSection({ game, update, notify }: { game: GameState; update: Update; notify: (message: string) => void }) {
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+  const active = game.programs.filter((item) => !item.archived);
+  const archived = game.programs.filter((item) => item.archived);
+  const exercises = [...builtInExercises, ...game.exercises];
+  const editor = editing === "new" ? undefined : game.programs.find((item) => item.id === editing);
+  if (editing) return <ProgramEditor key={editing} game={game} initial={editor} update={update} close={() => setEditing(null)} notify={notify} />;
+  return <section className="space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="text-xl font-bold">Твої програми</h2><button className="quiet-action px-2" onClick={() => setEditing("new")}>+ Створити</button></div>
+    {active.length === 0 && <p className="card p-4 text-sm text-muted">Створи програму з вправами й кількістю підходів, щоб почати тренування за планом.</p>}
+    {active.map((item) => <article className="card p-4" key={item.id}><div className="flex items-start justify-between gap-2"><div><h3 className="font-bold">{item.title}</h3><p className="mt-1 text-sm text-muted">{item.weekday === null ? "Будь-який день" : days[item.weekday]} · {item.entries.length} вправ</p></div><button className="quiet-action px-2 text-sm" onClick={() => setEditing(item.id)}>Змінити</button></div><p className="mt-3 text-sm text-muted">{item.entries.map((entry) => exercises.find((exercise) => exercise.id === entry.exerciseId)?.title ?? "Видалена вправа").join(" · ")}</p><div className="mt-3 flex gap-2"><button className="muted-button min-w-0 flex-1 px-3" onClick={() => { if (update((state) => startTraining(state, item.id))) notify("Тренування за програмою почато."); }}>Почати</button><button className="muted-button px-3 text-sm" onClick={() => { if (update((state) => ({ ...state, programs: state.programs.map((program) => program.id === item.id ? { ...program, archived: true } : program) }))) notify("Програму перенесено до архіву."); }}>Архівувати</button></div></article>)}
+    {archived.length > 0 && <div className="space-y-2 pt-3"><h3 className="text-lg font-semibold">Архів програм</h3>{archived.map((item) => <div key={item.id} className="card flex items-center justify-between gap-3 p-4"><span className="min-w-0 truncate font-medium text-muted">{item.title}</span><button className="quiet-action shrink-0" onClick={() => { if (update((state) => ({ ...state, programs: state.programs.map((program) => program.id === item.id ? { ...program, archived: false } : program) }))) notify("Програму відновлено."); }}>Відновити</button></div>)}</div>}
+  </section>;
+}
+
+function SetDetails({ session, units }: { session: TrainingSession; units: GameSettings }) {
+  return <div className="mt-3 space-y-3 border-t border-line pt-3">{session.entries.map((entry) => <div key={entry.id}><h4 className="font-semibold">{entry.title}</h4><p className="text-xs text-muted">{measureLabel[entry.measure]} · {entry.plannedSets} підходів у плані</p>{entry.sets.length === 0 && <p className="mt-1 text-sm text-muted">Підходів немає.</p>}{entry.sets.map((set, index) => {
+    const values = [
+      set.weightKg !== null ? `${displayMass(set.weightKg, units.massUnit)} ${units.massUnit}` : null,
+      set.reps !== null ? `${set.reps} повт.` : null,
+      set.durationSec !== null ? `${set.durationSec} с` : null,
+      set.distanceKm !== null ? `${displayDistance(set.distanceKm, units.distanceUnit)} ${units.distanceUnit}` : null,
+    ].filter(Boolean).join(" · ");
+    return <div className="mt-2 rounded-lg bg-raised p-3 text-sm" key={set.id}><p><span className={set.completed ? "text-mint" : "text-muted"}>{set.completed ? "✓" : "○"}</span> Підхід {index + 1} · {set.kind === "warmup" ? "розминка" : "робочий"} · {set.planned ? "за планом" : "додатковий"}</p><p className="mt-1 text-muted">{values || "Без вимірювань"}</p>{set.comment && <p className="mt-1 whitespace-pre-wrap break-words text-muted">{set.comment}</p>}</div>;
+  })}</div>)}</div>;
+}
+
+function CorrectionEditor({ draft, setDraft, units, save, cancel, notify }: { draft: TrainingSession; setDraft: Dispatch<SetStateAction<TrainingSession | null>>; units: GameSettings; save: () => void; cancel: () => void; notify: (message: string) => void }) {
+  function changeEntry(entryId: string, transform: (entry: SessionEntry) => SessionEntry) {
+    setDraft((current) => current ? { ...current, entries: current.entries.map((entry) => entry.id === entryId ? transform(entry) : entry) } : null);
+  }
+  return <div className="mt-4 space-y-4 border-t border-line pt-4"><p className="text-sm text-muted">Виправляй лише фактичні підходи. Початковий план і дата сесії зберігаються. Різниця EXP фіксується окремою подією.</p>{draft.entries.map((entry) => <section key={entry.id} className="space-y-3"><h4 className="font-semibold">{entry.title}</h4>{entry.sets.map((set, index) => <SetRow key={set.id} entry={entry} set={set} index={index} units={units} notify={notify} change={(patch) => changeEntry(entry.id, (current) => ({ ...current, sets: current.sets.map((item) => item.id === set.id ? { ...item, ...patch } : item) }))} remove={set.planned ? undefined : () => changeEntry(entry.id, (current) => ({ ...current, sets: current.sets.filter((item) => item.id !== set.id) }))} />)}<button className="muted-button w-full" onClick={() => changeEntry(entry.id, (current) => ({ ...current, sets: [...current.sets, newTrainingSet()] }))}>+ Додати підхід</button></section>)}<div className="flex gap-3"><button className="action min-w-0 flex-1" onClick={save}>Зберегти виправлення</button><button className="muted-button px-4" onClick={cancel}>Назад</button></div></div>;
+}
+
 function TrainingHistory({ game, update, notify }: { game: GameState; update: Update; notify: (message: string) => void }) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<TrainingSession | null>(null);
   const completed = [...game.sessions].filter((item) => item.status === "completed").reverse();
   const cancelled = [...game.sessions].filter((item) => item.status === "cancelled").reverse();
   return <section className="space-y-3"><h2 className="text-xl font-bold">Історія</h2>
@@ -107,24 +143,29 @@ function TrainingHistory({ game, update, notify }: { game: GameState; update: Up
     {completed.map((item) => {
       const event = game.events.find((candidate) => candidate.sourceKey === `training:${item.id}`);
       const linked = [...game.quests, ...game.occurrences].find((quest) => quest.id === event?.questId);
-      return <article className="card p-4" key={item.id}><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">{item.title}</h3><p className="mt-1 text-sm text-muted">{new Date(item.completedAt ?? item.startedAt).toLocaleString("uk-UA")} · {completedWorkSets(item)} робочих підходів</p></div><span className="shrink-0 font-semibold text-gold">+{event?.xpDelta ?? 0} EXP</span></div>
-        <div className="mt-3 space-y-1 text-sm text-muted">{item.entries.filter((entry) => entry.sets.some((set) => validTrainingSet(set, entry.measure) && set.kind === "work")).map((entry) => <p key={entry.id}>{entry.title}: {entry.sets.filter((set) => validTrainingSet(set, entry.measure) && set.kind === "work").length} підх.</p>)}{linked && <p>Пов’язаний квест: {linked.title}</p>}</div>
-        {confirmId === item.id ? <div className="mt-3 flex gap-2"><button className="muted-button flex-1" onClick={() => setConfirmId(null)}>Назад</button><button className="muted-button flex-1 border-[#a26368] text-[#ffd9db]" onClick={() => { if (update((state) => cancelTraining(state, item.id))) notify("Нарахування скасовано компенсаційним записом."); setConfirmId(null); }}>Скасувати запис</button></div> : <button className="quiet-action mt-2 text-sm" onClick={() => setConfirmId(item.id)}>Скасувати тренування</button>}
+      return <article className="card p-4" key={item.id}><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">{item.title}</h3><p className="mt-1 text-sm text-muted">{new Date(item.completedAt ?? item.startedAt).toLocaleString("uk-UA")} · {completedWorkSets(item)} робочих підходів{item.revision ? ` · ${item.revision} виправл.` : ""}</p></div><span className="shrink-0 font-semibold text-gold">+{trainingAward(game, item.id).xp} EXP</span></div>
+        {linked && <p className="mt-2 text-sm text-muted">Пов’язаний квест: {linked.title}</p>}
+        {draft?.id === item.id ? <CorrectionEditor draft={draft} setDraft={setDraft} units={game.settings} notify={notify} cancel={() => setDraft(null)} save={() => {
+          if (!completedWorkSets(draft)) { notify("Для завершеної сесії потрібен хоча б один дійсний робочий підхід. Щоб прибрати всі, скасуй тренування."); return; }
+          const before = trainingAward(game, item.id).xp;
+          if (update((state) => correctTraining(state, draft))) {
+            const after = trainingAward(getGameSnapshot().game ?? game, item.id).xp;
+            notify(`Запис виправлено. Зміна EXP: ${after - before >= 0 ? "+" : ""}${after - before}.`);
+            setDraft(null);
+          } else notify("Не вдалося зберегти виправлення. Онови історію й повтори спробу.");
+        }} /> : <><div className="mt-2 flex flex-wrap gap-x-4"><button className="quiet-action text-sm" onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}>{expandedId === item.id ? "Сховати деталі" : "Деталі підходів"}</button><button className="quiet-action text-sm" onClick={() => { setDraft(structuredClone(item)); setExpandedId(null); setConfirmId(null); }}>Виправити запис</button>{confirmId !== item.id && <button className="quiet-action text-sm" onClick={() => setConfirmId(item.id)}>Скасувати тренування</button>}</div>{expandedId === item.id && <SetDetails session={item} units={game.settings} />}{confirmId === item.id && <div className="mt-3 flex gap-2"><button className="muted-button flex-1" onClick={() => setConfirmId(null)}>Назад</button><button className="muted-button flex-1 border-[#a26368] text-[#ffd9db]" onClick={() => { if (update((state) => cancelTraining(state, item.id))) notify("Нарахування скасовано компенсаційним записом."); setConfirmId(null); }}>Скасувати запис</button></div>}</>}
       </article>;
     })}
-    {cancelled.length > 0 && <><h3 className="pt-3 text-lg font-semibold">Скасовані сесії</h3>{cancelled.map((item) => <div className="card p-4 text-sm text-muted" key={item.id}><p className="font-semibold text-ink">{item.title}</p><p className="mt-1">{new Date(item.startedAt).toLocaleString("uk-UA")} · {completedWorkSets(item)} робочих підходів · без EXP</p></div>)}</>}
+    {cancelled.length > 0 && <><h3 className="pt-3 text-lg font-semibold">Скасовані сесії</h3>{cancelled.map((item) => <div className="card p-4 text-sm text-muted" key={item.id}><p className="font-semibold text-ink">{item.title}</p><p className="mt-1">{new Date(item.startedAt).toLocaleString("uk-UA")} · {completedWorkSets(item)} робочих підходів · без EXP</p><button className="quiet-action mt-2 text-sm" onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}>{expandedId === item.id ? "Сховати деталі" : "Деталі підходів"}</button>{expandedId === item.id && <SetDetails session={item} units={game.settings} />}</div>)}</>}
   </section>;
 }
 
-export function TrainingView({ game, update }: { game: GameState; update: Update }) {
+export function TrainingView({ game, update, openStatistics }: { game: GameState; update: Update; openStatistics: () => void }) {
   const [section, setSection] = useState<"programs" | "library" | "history">("programs");
-  const [editing, setEditing] = useState<string | "new" | null>(null);
   const [customName, setCustomName] = useState("");
   const [customMeasure, setCustomMeasure] = useState<Measure>("weightReps");
   const [notice, setNotice] = useState("");
   const active = game.sessions.find((item) => item.status === "draft" || item.status === "active");
-  const exercises = allExercises(game);
-  const editor = editing === "new" ? undefined : game.programs.find((item) => item.id === editing);
   const addCustom = (event: FormEvent) => {
     event.preventDefault();
     if (!customName.trim()) return;
@@ -133,10 +174,11 @@ export function TrainingView({ game, update }: { game: GameState; update: Update
   };
   return <div className="space-y-5">
     {notice && <div role="status" className="rounded-xl border border-mint bg-[#1c3b32] p-3 text-sm text-mint">{notice}</div>}
+    {!active && <button className="quiet-action w-full rounded-xl border border-line" onClick={openStatistics}>Статистика тренувань і EXP</button>}
     {active ? <SessionEditor game={game} session={active} update={update} notify={setNotice} /> : <>
       <button className="action w-full" onClick={() => { if (update((state) => startTraining(state, null))) setNotice("Вільне тренування почато."); }}>+ Почати вільне тренування</button>
-      <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Розділи тренувань">{(["programs", "library", "history"] as const).map((id) => <button key={id} role="tab" aria-selected={section === id} className={`min-h-11 rounded-xl border px-1 text-sm font-semibold ${section === id ? "border-mint bg-[#1c3b32] text-mint" : "border-line text-muted"}`} onClick={() => { setSection(id); setEditing(null); }}>{id === "programs" ? "Програми" : id === "library" ? "Вправи" : "Історія"}</button>)}</div>
-      {section === "programs" && <div className="space-y-3">{editing ? <ProgramEditor key={editing} game={game} initial={editor} update={update} close={() => setEditing(null)} notify={setNotice} /> : <><div className="flex items-center justify-between"><h2 className="text-xl font-bold">Твої програми</h2><button className="quiet-action px-2" onClick={() => setEditing("new")}>+ Створити</button></div>{game.programs.filter((item) => !item.archived).length === 0 && <p className="card p-4 text-sm text-muted">Створи програму з вправами й кількістю підходів, щоб почати тренування за планом.</p>}{game.programs.filter((item) => !item.archived).map((item) => <div className="card p-4" key={item.id}><div className="flex items-start justify-between gap-2"><div><h3 className="font-bold">{item.title}</h3><p className="mt-1 text-sm text-muted">{item.weekday === null ? "Будь-який день" : days[item.weekday]} · {item.entries.length} вправ</p></div><button className="quiet-action px-2 text-sm" onClick={() => setEditing(item.id)}>Змінити</button></div><p className="mt-3 text-sm text-muted">{item.entries.map((entry) => exercises.find((exercise) => exercise.id === entry.exerciseId)?.title ?? "Видалена вправа").join(" · ")}</p><button className="muted-button mt-4 w-full" onClick={() => { if (update((state) => startTraining(state, item.id))) setNotice("Тренування за програмою почато."); }}>Почати за програмою</button></div>)}</>}</div>}
+      <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Розділи тренувань">{(["programs", "library", "history"] as const).map((id) => <button key={id} role="tab" aria-selected={section === id} className={`min-h-11 rounded-xl border px-1 text-sm font-semibold ${section === id ? "border-mint bg-[#1c3b32] text-mint" : "border-line text-muted"}`} onClick={() => setSection(id)}>{id === "programs" ? "Програми" : id === "library" ? "Вправи" : "Історія"}</button>)}</div>
+      {section === "programs" && <ProgramsSection game={game} update={update} notify={setNotice} />}
       {section === "library" && <div className="space-y-3"><h2 className="text-xl font-bold">Бібліотека вправ</h2><form onSubmit={addCustom} className="card space-y-3 p-4"><p className="font-semibold">Власна вправа</p><label className="block text-sm text-muted">Назва<input className="field mt-1" required maxLength={80} value={customName} onChange={(event) => setCustomName(event.target.value)} /></label><label className="block text-sm text-muted">Що вимірювати<select className="field mt-1" value={customMeasure} onChange={(event) => setCustomMeasure(event.target.value as Measure)}>{measures.map((item) => <option key={item} value={item}>{measureLabel[item]}</option>)}</select></label><button className="action w-full">Додати вправу</button></form>{[...builtInExercises, ...game.exercises.filter((item) => !item.archived)].map((item) => { const record = personalRecord(game, item.id, game.settings); return <div className="card flex min-h-14 items-center justify-between gap-3 px-4 py-2" key={item.id}><div><p className="font-semibold">{item.title}</p><p className="text-xs text-muted">{measureLabel[item.measure]}</p>{record && <p className="mt-1 text-xs text-gold">{record.label}: {record.value}</p>}</div>{item.custom && <button className="quiet-action px-2 text-sm" onClick={() => update((state) => ({ ...state, exercises: state.exercises.map((exercise) => exercise.id === item.id ? { ...exercise, archived: true } : exercise) }))}>Архів</button>}</div>; })}</div>}
       {section === "history" && <TrainingHistory game={game} update={update} notify={setNotice} />}
     </>}

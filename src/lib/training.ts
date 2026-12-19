@@ -6,7 +6,7 @@ export type ProgramEntry = { id: string; exerciseId: string; plannedSets: number
 export type TrainingProgram = { id: string; title: string; weekday: number | null; entries: ProgramEntry[]; archived: boolean; createdAt: string };
 export type TrainingSet = { id: string; planned: boolean; kind: "warmup" | "work"; completed: boolean; reps: number | null; weightKg: number | null; durationSec: number | null; distanceKm: number | null; comment: string };
 export type SessionEntry = { id: string; exerciseId: string; title: string; measure: Measure; plannedSets: number; sets: TrainingSet[] };
-export type TrainingSession = { id: string; programId: string | null; linkedQuestId: string | null; title: string; status: "draft" | "active" | "completed" | "cancelled"; startedAt: string; completedAt: string | null; entries: SessionEntry[] };
+export type TrainingSession = { id: string; programId: string | null; linkedQuestId: string | null; title: string; status: "draft" | "active" | "completed" | "cancelled"; startedAt: string; completedAt: string | null; revision: number; correctedAt: string | null; entries: SessionEntry[] };
 
 const KG_IN_LB = 2.2046226218;
 const KM_IN_MI = 0.6213711922;
@@ -73,7 +73,7 @@ export function startTraining(state: GameState, programId: string | null): GameS
   const exercises = [...builtInExercises, ...state.exercises];
   const session: TrainingSession = {
     id: crypto.randomUUID(), programId: program?.id ?? null, linkedQuestId: null, title: program?.title ?? "Вільне тренування",
-    status: "draft", startedAt: new Date().toISOString(), completedAt: null,
+    status: "draft", startedAt: new Date().toISOString(), completedAt: null, revision: 0, correctedAt: null,
     entries: (program?.entries ?? []).flatMap((item) => {
       const exercise = exercises.find((candidate) => candidate.id === item.exerciseId);
       return exercise ? [{ id: crypto.randomUUID(), exerciseId: exercise.id, title: exercise.title, measure: exercise.measure, plannedSets: item.plannedSets, sets: Array.from({ length: item.plannedSets }, () => newTrainingSet(true)) }] : [];
@@ -96,13 +96,50 @@ export function finishTraining(state: GameState, sessionId: string): GameState {
     item.id === linkedQuest?.id ? { ...item, completedAt: now.toISOString(), completionNumber: item.completionNumber + 1, lastRewardKey: key } : item;
   return { ...state, quests: state.quests.map(closeLinkedQuest), occurrences: state.occurrences.map(closeLinkedQuest), sessions: state.sessions.map((item) => item.id === sessionId ? { ...item, status: "completed", completedAt: now.toISOString() } : item), events: [...state.events, event] };
 }
+export function trainingAward(state: GameState, sessionId: string): { xp: number; gold: number } {
+  const relevant = state.events.filter((event) => event.sourceKey === `training:${sessionId}` || event.sourceKey.startsWith(`trainingCorrection:${sessionId}:`));
+  return { xp: relevant.reduce((sum, event) => sum + event.xpDelta, 0), gold: relevant.reduce((sum, event) => sum + event.goldDelta, 0) };
+}
+export function correctTraining(state: GameState, draft: TrainingSession): GameState {
+  const current = state.sessions.find((item) => item.id === draft.id && item.status === "completed");
+  const original = state.events.find((event) => event.sourceKey === `training:${draft.id}`);
+  if (!current || !original || current.revision !== draft.revision || completedWorkSets(draft) === 0 || current.entries.length !== draft.entries.length || JSON.stringify(current.entries) === JSON.stringify(draft.entries)) return state;
+  const validStructure = current.entries.every((entry, index) => {
+    const edited = draft.entries[index];
+    const plannedIds = new Set(entry.sets.filter((set) => set.planned).map((set) => set.id));
+    const editedIds = edited?.sets.map((set) => set.id) ?? [];
+    return edited && entry.id === edited.id && entry.exerciseId === edited.exerciseId && entry.measure === edited.measure && entry.plannedSets === edited.plannedSets
+      && new Set(editedIds).size === editedIds.length
+      && [...plannedIds].every((id) => edited.sets.some((set) => set.id === id && set.planned))
+      && edited.sets.every((set) => !set.planned || plannedIds.has(set.id));
+  });
+  if (!validStructure) return state;
+  const sourceKey = `trainingCorrection:${draft.id}:${current.revision + 1}`;
+  if (state.events.some((event) => event.sourceKey === sourceKey)) return state;
+  const previousBase = Math.min(90, 30 + 5 * plannedWorkSets(current));
+  const nextBase = Math.min(90, 30 + 5 * plannedWorkSets(draft));
+  const previousAward = trainingAward(state, draft.id).xp;
+  const change = nextBase >= previousBase
+    ? Math.min(nextBase - previousBase, Math.max(0, 200 - dailyRepeatXP(state.events, original.day)))
+    : -Math.min(previousAward, previousBase - nextBase);
+  const nextAward = previousAward + change;
+  const goldChange = Math.floor(nextAward / 10) - Math.floor(previousAward / 10);
+  const now = new Date().toISOString();
+  const event: RewardEvent = { id: crypto.randomUUID(), sourceKey, kind: "trainingCorrection", day: original.day, occurredAt: now,
+    xpDelta: change, goldDelta: goldChange, questId: original.questId, ruleVersion: 1,
+    skillDeltas: Object.fromEntries(Object.keys(original.skillDeltas).map((id) => [id, change])) };
+  return { ...state, sessions: state.sessions.map((item) => item.id === draft.id ? { ...item, entries: draft.entries, revision: item.revision + 1, correctedAt: now } : item), events: [...state.events, event] };
+}
 export function cancelTraining(state: GameState, sessionId: string): GameState {
   const session = state.sessions.find((item) => item.id === sessionId);
   if (!session || session.status === "cancelled") return state;
   const original = state.events.find((event) => event.sourceKey === `training:${sessionId}`);
+  const awarded = trainingAward(state, sessionId);
+  const skillTotals = state.events.filter((event) => event.sourceKey === `training:${sessionId}` || event.sourceKey.startsWith(`trainingCorrection:${sessionId}:`))
+    .reduce<Record<string, number>>((totals, event) => { for (const [id, value] of Object.entries(event.skillDeltas)) totals[id] = (totals[id] ?? 0) + value; return totals; }, {});
   const undoKey = `undo:training:${sessionId}`;
   const undo: RewardEvent | null = original && !state.events.some((event) => event.sourceKey === undoKey)
-    ? { ...original, id: crypto.randomUUID(), sourceKey: undoKey, kind: "trainingUndo", occurredAt: new Date().toISOString(), xpDelta: -original.xpDelta, goldDelta: -original.goldDelta, skillDeltas: Object.fromEntries(Object.entries(original.skillDeltas).map(([id, xp]) => [id, -xp])) } : null;
+    ? { ...original, id: crypto.randomUUID(), sourceKey: undoKey, kind: "trainingUndo", occurredAt: new Date().toISOString(), xpDelta: -awarded.xp, goldDelta: -awarded.gold, skillDeltas: Object.fromEntries(Object.entries(skillTotals).map(([id, xp]) => [id, -xp])) } : null;
   const reopenLinkedQuest = <T extends { lastRewardKey: string | null; completedAt: string | null }>(item: T): T =>
     item.lastRewardKey === original?.sourceKey ? { ...item, completedAt: null, lastRewardKey: null } : item;
   return { ...state, quests: state.quests.map(reopenLinkedQuest), occurrences: state.occurrences.map(reopenLinkedQuest), sessions: state.sessions.map((item) => item.id === sessionId ? { ...item, status: "cancelled" } : item), events: undo ? [...state.events, undo] : state.events };

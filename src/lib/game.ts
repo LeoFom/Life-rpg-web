@@ -4,6 +4,8 @@ import type { Exercise, TrainingProgram, TrainingSession } from "./training";
 export type MassUnit = "kg" | "lb";
 export type DistanceUnit = "km" | "mi";
 export type GameSettings = { massUnit: MassUnit; distanceUnit: DistanceUnit };
+export type JournalKind = "note" | "win" | "lesson" | "reflection";
+export type JournalEntry = { id: string; day: string; kind: JournalKind; text: string; archived: boolean; createdAt: string; updatedAt: string };
 
 export type Profile = {
   name: string;
@@ -68,7 +70,7 @@ export type Milestone = {
 export type RewardEvent = {
   id: string;
   sourceKey: string;
-  kind: "onboarding" | "quest" | "questUndo" | "purchase" | "training" | "trainingUndo";
+  kind: "onboarding" | "quest" | "questUndo" | "purchase" | "training" | "trainingCorrection" | "trainingUndo";
   day: string;
   occurredAt: string;
   xpDelta: number;
@@ -99,7 +101,7 @@ export type Redemption = {
 };
 
 export type GameState = {
-  version: 5;
+  version: 6;
   profile: Profile | null;
   quests: Quest[];
   templates: QuestTemplate[];
@@ -114,10 +116,12 @@ export type GameState = {
   programs: TrainingProgram[];
   sessions: TrainingSession[];
   settings: GameSettings;
+  journal: JournalEntry[];
+  restDays: string[];
 };
 
 export const emptyGame = (): GameState => ({
-  version: 5,
+  version: 6,
   profile: null,
   quests: [],
   templates: [],
@@ -132,6 +136,8 @@ export const emptyGame = (): GameState => ({
   programs: [],
   sessions: [],
   settings: { massUnit: "kg", distanceUnit: "km" },
+  journal: [],
+  restDays: [],
 });
 
 export function localDay(date = new Date()): string {
@@ -252,7 +258,7 @@ export function questXP(difficulty: Difficulty): number {
 }
 
 export function dailyRepeatXP(events: RewardEvent[], day: string): number {
-  return events.filter((event) => event.day === day && ["quest", "questUndo", "training", "trainingUndo"].includes(event.kind))
+  return events.filter((event) => event.day === day && ["quest", "questUndo", "training", "trainingCorrection", "trainingUndo"].includes(event.kind))
     .reduce((sum, event) => sum + event.xpDelta, 0);
 }
 
