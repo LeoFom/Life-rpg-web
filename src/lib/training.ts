@@ -1,4 +1,4 @@
-import { dailyRepeatXP, localDay, type GameState, type RewardEvent } from "./game";
+import { dailyRepeatXP, localDay, type DistanceUnit, type GameSettings, type GameState, type MassUnit, type RewardEvent } from "./game";
 
 export type Measure = "weightReps" | "bodyweightReps" | "addedReps" | "assistedReps" | "duration" | "cardio";
 export type Exercise = { id: string; title: string; measure: Measure; custom: boolean; archived: boolean; createdAt: string };
@@ -6,7 +6,14 @@ export type ProgramEntry = { id: string; exerciseId: string; plannedSets: number
 export type TrainingProgram = { id: string; title: string; weekday: number | null; entries: ProgramEntry[]; archived: boolean; createdAt: string };
 export type TrainingSet = { id: string; planned: boolean; kind: "warmup" | "work"; completed: boolean; reps: number | null; weightKg: number | null; durationSec: number | null; distanceKm: number | null; comment: string };
 export type SessionEntry = { id: string; exerciseId: string; title: string; measure: Measure; plannedSets: number; sets: TrainingSet[] };
-export type TrainingSession = { id: string; programId: string | null; title: string; status: "draft" | "active" | "completed" | "cancelled"; startedAt: string; completedAt: string | null; entries: SessionEntry[] };
+export type TrainingSession = { id: string; programId: string | null; linkedQuestId: string | null; title: string; status: "draft" | "active" | "completed" | "cancelled"; startedAt: string; completedAt: string | null; entries: SessionEntry[] };
+
+const KG_IN_LB = 2.2046226218;
+const KM_IN_MI = 0.6213711922;
+export function displayMass(kg: number, unit: MassUnit): number { return Number((unit === "lb" ? kg * KG_IN_LB : kg).toFixed(2)); }
+export function canonicalMass(value: number, unit: MassUnit): number { return Number((unit === "lb" ? value / KG_IN_LB : value).toFixed(5)); }
+export function displayDistance(km: number, unit: DistanceUnit): number { return Number((unit === "mi" ? km * KM_IN_MI : km).toFixed(2)); }
+export function canonicalDistance(value: number, unit: DistanceUnit): number { return Number((unit === "mi" ? value / KM_IN_MI : value).toFixed(5)); }
 
 export const builtInExercises: Exercise[] = [
   { id: "builtin:squat", title: "Присідання зі штангою", measure: "weightReps", custom: false, archived: false, createdAt: "" },
@@ -45,18 +52,18 @@ export function completedWorkSets(session: TrainingSession): number {
 export function plannedWorkSets(session: TrainingSession): number {
   return session.entries.reduce((sum, entry) => sum + Math.min(entry.plannedSets, entry.sets.filter((set) => set.planned && set.kind === "work" && validTrainingSet(set, entry.measure)).length), 0);
 }
-export function personalRecord(state: GameState, exerciseId: string): { label: string; value: string } | null {
+export function personalRecord(state: GameState, exerciseId: string, units: GameSettings): { label: string; value: string } | null {
   const exercise = [...builtInExercises, ...state.exercises].find((item) => item.id === exerciseId);
   if (!exercise || exercise.measure === "assistedReps") return null;
   const sets = state.sessions.filter((session) => session.status === "completed")
     .flatMap((session) => session.entries.filter((entry) => entry.exerciseId === exerciseId && entry.measure === exercise.measure))
     .flatMap((entry) => entry.sets.filter((set) => set.kind === "work" && validTrainingSet(set, exercise.measure)));
   if (!sets.length) return null;
-  if (exercise.measure === "weightReps" || exercise.measure === "addedReps") return { label: "Найбільша вага в робочому підході", value: `${Math.max(...sets.map((set) => set.weightKg ?? 0))} кг` };
+  if (exercise.measure === "weightReps" || exercise.measure === "addedReps") return { label: "Найбільша вага в робочому підході", value: `${displayMass(Math.max(...sets.map((set) => set.weightKg ?? 0)), units.massUnit)} ${units.massUnit}` };
   if (exercise.measure === "bodyweightReps") return { label: "Найбільше повторів в одному підході", value: `${Math.max(...sets.map((set) => set.reps ?? 0))}` };
   if (exercise.measure === "duration") return { label: "Найдовший робочий підхід", value: `${Math.max(...sets.map((set) => set.durationSec ?? 0))} с` };
   const distances = sets.map((set) => set.distanceKm ?? 0);
-  return Math.max(...distances) > 0 ? { label: "Найдовша дистанція", value: `${Math.max(...distances)} км` }
+  return Math.max(...distances) > 0 ? { label: "Найдовша дистанція", value: `${displayDistance(Math.max(...distances), units.distanceUnit)} ${units.distanceUnit}` }
     : { label: "Найдовша активність", value: `${Math.max(...sets.map((set) => set.durationSec ?? 0))} с` };
 }
 export function startTraining(state: GameState, programId: string | null): GameState {
@@ -65,7 +72,7 @@ export function startTraining(state: GameState, programId: string | null): GameS
   if (programId && !program) return state;
   const exercises = [...builtInExercises, ...state.exercises];
   const session: TrainingSession = {
-    id: crypto.randomUUID(), programId: program?.id ?? null, title: program?.title ?? "Вільне тренування",
+    id: crypto.randomUUID(), programId: program?.id ?? null, linkedQuestId: null, title: program?.title ?? "Вільне тренування",
     status: "draft", startedAt: new Date().toISOString(), completedAt: null,
     entries: (program?.entries ?? []).flatMap((item) => {
       const exercise = exercises.find((candidate) => candidate.id === item.exerciseId);
@@ -80,10 +87,14 @@ export function finishTraining(state: GameState, sessionId: string): GameState {
   if (!session || !["draft", "active"].includes(session.status) || completedWorkSets(session) === 0 || state.events.some((event) => event.sourceKey === key)) return state;
   const now = new Date();
   const day = localDay(now);
+  const linkedQuest = state.quests.find((item) => item.id === session.linkedQuestId && !item.completedAt && !item.archived)
+    ?? state.occurrences.find((item) => item.id === session.linkedQuestId && !item.completedAt && !item.archived);
   const base = Math.min(90, 30 + 5 * plannedWorkSets(session));
   const xp = Math.min(base, Math.max(0, 200 - dailyRepeatXP(state.events, day)));
-  const event: RewardEvent = { id: crypto.randomUUID(), sourceKey: key, kind: "training", day, occurredAt: now.toISOString(), xpDelta: xp, goldDelta: Math.floor(xp / 10), questId: null, ruleVersion: 1, skillDeltas: {} };
-  return { ...state, sessions: state.sessions.map((item) => item.id === sessionId ? { ...item, status: "completed", completedAt: now.toISOString() } : item), events: [...state.events, event] };
+  const event: RewardEvent = { id: crypto.randomUUID(), sourceKey: key, kind: "training", day, occurredAt: now.toISOString(), xpDelta: xp, goldDelta: Math.floor(xp / 10), questId: linkedQuest?.id ?? null, ruleVersion: 1, skillDeltas: linkedQuest?.skillId ? { [linkedQuest.skillId]: xp } : {} };
+  const closeLinkedQuest = <T extends { id: string; completedAt: string | null; completionNumber: number; lastRewardKey: string | null }>(item: T): T =>
+    item.id === linkedQuest?.id ? { ...item, completedAt: now.toISOString(), completionNumber: item.completionNumber + 1, lastRewardKey: key } : item;
+  return { ...state, quests: state.quests.map(closeLinkedQuest), occurrences: state.occurrences.map(closeLinkedQuest), sessions: state.sessions.map((item) => item.id === sessionId ? { ...item, status: "completed", completedAt: now.toISOString() } : item), events: [...state.events, event] };
 }
 export function cancelTraining(state: GameState, sessionId: string): GameState {
   const session = state.sessions.find((item) => item.id === sessionId);
@@ -91,6 +102,8 @@ export function cancelTraining(state: GameState, sessionId: string): GameState {
   const original = state.events.find((event) => event.sourceKey === `training:${sessionId}`);
   const undoKey = `undo:training:${sessionId}`;
   const undo: RewardEvent | null = original && !state.events.some((event) => event.sourceKey === undoKey)
-    ? { ...original, id: crypto.randomUUID(), sourceKey: undoKey, kind: "trainingUndo", occurredAt: new Date().toISOString(), xpDelta: -original.xpDelta, goldDelta: -original.goldDelta } : null;
-  return { ...state, sessions: state.sessions.map((item) => item.id === sessionId ? { ...item, status: "cancelled" } : item), events: undo ? [...state.events, undo] : state.events };
+    ? { ...original, id: crypto.randomUUID(), sourceKey: undoKey, kind: "trainingUndo", occurredAt: new Date().toISOString(), xpDelta: -original.xpDelta, goldDelta: -original.goldDelta, skillDeltas: Object.fromEntries(Object.entries(original.skillDeltas).map(([id, xp]) => [id, -xp])) } : null;
+  const reopenLinkedQuest = <T extends { lastRewardKey: string | null; completedAt: string | null }>(item: T): T =>
+    item.lastRewardKey === original?.sourceKey ? { ...item, completedAt: null, lastRewardKey: null } : item;
+  return { ...state, quests: state.quests.map(reopenLinkedQuest), occurrences: state.occurrences.map(reopenLinkedQuest), sessions: state.sessions.map((item) => item.id === sessionId ? { ...item, status: "cancelled" } : item), events: undo ? [...state.events, undo] : state.events };
 }

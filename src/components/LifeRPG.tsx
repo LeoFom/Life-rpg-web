@@ -18,12 +18,12 @@ import { getGameSnapshot, getServerGameSnapshot, subscribeGame, updateGame } fro
 type Tab = "home" | "quests" | "character" | "path" | "training" | "rewards" | "settings" | "skills";
 type Modal = { type: "quest"; questId?: string; templateId?: string } | { type: "vision" } | { type: "goal"; goalId?: string } | { type: "milestone"; goalId: string; milestoneId?: string };
 
-const nav: { id: Tab; label: string; icon: IconName }[] = [
-  { id: "home", label: "Головна", icon: "home" },
-  { id: "quests", label: "Квести", icon: "quests" },
-  { id: "character", label: "Герой", icon: "hero" },
-  { id: "path", label: "Мій шлях", icon: "path" },
-  { id: "training", label: "Розвиток", icon: "training" },
+const nav: { id: Tab; label: string; mobileLabel: string; icon: IconName }[] = [
+  { id: "home", label: "Головна", mobileLabel: "Головна", icon: "home" },
+  { id: "quests", label: "Квести", mobileLabel: "Квести", icon: "quests" },
+  { id: "character", label: "Герой", mobileLabel: "Герой", icon: "hero" },
+  { id: "path", label: "Мій шлях", mobileLabel: "Шлях", icon: "path" },
+  { id: "training", label: "Розвиток", mobileLabel: "Трен.", icon: "training" },
 ];
 
 function ProgressBar({ value, label }: { value: number; label: string }) {
@@ -92,8 +92,9 @@ function HomeView({ state, setTab, addQuest, toggleQuest }: { state: GameState; 
 function CharacterView({ state }: { state: GameState }) {
   const points = wallet(state.events);
   const level = levelProgress(points.totalXP);
-  const completed = state.events.filter((event) => event.kind === "quest").length - state.events.filter((event) => event.kind === "questUndo").length;
-  return <div className="space-y-6"><div className="card flex items-center gap-4 p-5"><div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-[#55ad8d] bg-[#234338] text-mint"><Icon name="hero" className="h-11 w-11" /></div><div><h2 className="text-2xl font-bold">{state.profile?.name}</h2><p className="mt-1 text-muted">{rankFor(level.level)}</p></div></div><div className="grid grid-cols-2 gap-3"><div className="card p-5"><p className="text-sm text-muted">Рівень</p><p className="mt-2 text-4xl font-bold tabular-nums">{level.level}</p></div><div className="card p-5"><p className="text-sm text-muted">Gold</p><p className="mt-2 text-4xl font-bold tabular-nums text-gold">{points.gold}</p></div></div><div className="card p-5"><div className="flex items-baseline justify-between gap-3"><h2 className="text-lg font-semibold">Досвід</h2><span className="text-sm tabular-nums text-muted">{points.totalXP} EXP усього</span></div><div className="mt-4"><ProgressBar value={level.fraction} label={`${level.currentXP} із ${level.requiredXP} EXP до наступного рівня`} /></div><p className="mt-2 text-sm tabular-nums text-muted">{level.currentXP} / {level.requiredXP} EXP до наступного рівня</p></div><div className="card flex items-center justify-between p-5"><span className="text-muted">Квестів виконано</span><strong className="text-xl tabular-nums">{Math.max(0, completed)}</strong></div><p className="px-1 text-sm leading-relaxed text-muted">Досвід і Gold нараховуються за квести. Прогрес цілей відображає виконані етапи окремо.</p></div>;
+  const completed = state.quests.filter((item) => item.completedAt).length + state.occurrences.filter((item) => item.completedAt).length;
+  const trainings = state.sessions.filter((item) => item.status === "completed").length;
+  return <div className="space-y-6"><div className="card flex items-center gap-4 p-5"><div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-[#55ad8d] bg-[#234338] text-mint"><Icon name="hero" className="h-11 w-11" /></div><div><h2 className="text-2xl font-bold">{state.profile?.name}</h2><p className="mt-1 text-muted">{rankFor(level.level)}</p></div></div><div className="grid grid-cols-2 gap-3"><div className="card p-5"><p className="text-sm text-muted">Рівень</p><p className="mt-2 text-4xl font-bold tabular-nums">{level.level}</p></div><div className="card p-5"><p className="text-sm text-muted">Gold</p><p className="mt-2 text-4xl font-bold tabular-nums text-gold">{points.gold}</p></div></div><div className="card p-5"><div className="flex items-baseline justify-between gap-3"><h2 className="text-lg font-semibold">Досвід</h2><span className="text-sm tabular-nums text-muted">{points.totalXP} EXP усього</span></div><div className="mt-4"><ProgressBar value={level.fraction} label={`${level.currentXP} із ${level.requiredXP} EXP до наступного рівня`} /></div><p className="mt-2 text-sm tabular-nums text-muted">{level.currentXP} / {level.requiredXP} EXP до наступного рівня</p></div><div className="grid grid-cols-2 gap-3"><div className="card p-5"><p className="text-sm text-muted">Квестів виконано</p><strong className="mt-2 block text-2xl tabular-nums">{completed}</strong></div><div className="card p-5"><p className="text-sm text-muted">Тренувань завершено</p><strong className="mt-2 block text-2xl tabular-nums">{trainings}</strong></div></div><p className="px-1 text-sm leading-relaxed text-muted">Досвід і Gold нараховуються за квести й тренування. Прогрес цілей відображає виконані етапи окремо.</p></div>;
 }
 
 function GoalCard({ state, goal, onOpen }: { state: GameState; goal: Goal; onOpen: () => void }) {
@@ -135,6 +136,11 @@ export default function LifeRPG() {
 
   useEffect(() => { window.scrollTo(0, 0); }, [tab, goalId]);
   useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
     const timer = window.setInterval(() => updateGame(ensureTodayOccurrences), 60_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -146,12 +152,16 @@ export default function LifeRPG() {
 
   function update(work: (current: GameState) => GameState) { return updateGame(work); }
   function toggleQuest(item: QuestItem) {
-    update((current) => {
+    if (item.quest.completedAt && item.quest.lastRewardKey?.startsWith("training:")) {
+      setNotice("Цей квест закрито тренуванням. Щоб скасувати його, відкрий історію тренувань.");
+      return;
+    }
+    const saved = update((current) => {
       const quest = item.kind === "once" ? current.quests.find((candidate) => candidate.id === item.quest.id) : current.occurrences.find((candidate) => candidate.id === item.quest.id);
       if (!quest) return current;
       return quest.completedAt ? undoQuest(current, { kind: item.kind, quest }) : completeQuest(current, { kind: item.kind, quest });
     });
-    setNotice(item.quest.completedAt ? "Виконання скасовано" : "Квест виконано");
+    if (saved) setNotice(item.quest.completedAt ? "Виконання скасовано" : "Квест виконано");
   }
   function saveQuest(input: QuestInput, repeat: RepeatRule, weekdays: number[]) {
     update((current) => {
@@ -217,8 +227,8 @@ export default function LifeRPG() {
   return <div className="min-h-dvh bg-background text-ink">
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-line bg-surface p-5 md:flex"><div className="flex items-center gap-3 px-2 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2b3933] text-gold"><Icon name="path" className="h-6 w-6" /></div><span className="text-xl font-bold tracking-tight">Life RPG</span></div><nav aria-label="Основна навігація" className="mt-10 space-y-1">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left font-medium ${selectedTab === item.id ? "bg-[#244437] text-mint" : "text-muted hover:bg-raised hover:text-ink"}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}</nav><p className="mt-auto px-3 text-xs leading-relaxed text-[#98a6b2]">Твій поступ зберігається локально в цьому браузері.</p></aside>
     <main className="mx-auto w-full max-w-[1140px] px-4 pb-[calc(106px+env(safe-area-inset-bottom))] pt-7 sm:px-6 md:pl-[calc(240px+32px)] md:pr-8 md:pb-12 md:pt-10"><header className="mb-7"><p className="text-sm font-medium text-mint">Life RPG</p><h1 className="mt-1 text-[clamp(2.25rem,8vw,3.25rem)] font-bold leading-tight tracking-tight">{goalId && tab === "path" ? "Ціль" : titles[tab].title}</h1><p className="mt-1 text-sm text-muted">{goalId && tab === "path" ? "Етапи твого шляху" : titles[tab].subtitle}</p></header><div className="max-w-[760px]">{error && <div role="alert" className="mb-5 rounded-xl border border-[#a26368] bg-[#3b2528] p-4 text-sm text-[#ffd9db]">{error}</div>}{content}</div></main>
-    <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#171d23]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"><div className="mx-auto grid max-w-lg grid-cols-5">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[10px] font-medium ${selectedTab === item.id ? "text-mint" : "text-[#98a6b2]"}`}><Icon name={item.icon} className="h-6 w-6" /><span>{item.label}</span></button>)}</div></nav>
-    {notice && <div role="status" className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 rounded-full border border-line bg-raised px-4 py-2 text-sm shadow-xl md:bottom-6">{notice}<button className="ml-3 text-mint" onClick={() => setNotice("")} aria-label="Закрити сповіщення">×</button></div>}
+    <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#171d23]/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"><div className="mx-auto grid max-w-lg grid-cols-5">{nav.map((item) => <button key={item.id} aria-label={item.label} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[10px] font-medium ${selectedTab === item.id ? "text-mint" : "text-[#98a6b2]"}`}><Icon name={item.icon} className="h-6 w-6" /><span className="whitespace-nowrap">{item.mobileLabel}</span></button>)}</div></nav>
+    {notice && <div role="status" className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-40 w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-xl border border-line bg-raised px-4 py-3 text-sm shadow-xl md:bottom-6">{notice}<button className="ml-3 text-mint" onClick={() => setNotice("")} aria-label="Закрити сповіщення">×</button></div>}
     {modal?.type === "quest" && <QuestForm key={modal.questId ?? modal.templateId ?? "new"} onClose={() => setModal(null)} onSave={saveQuest} skills={game.skills} goals={game.goals} initial={questInitial} />}
     {modal?.type === "vision" && <VisionForm initial={game.profile.vision} onClose={() => setModal(null)} onSave={(vision) => { update((current) => ({ ...current, profile: current.profile ? { ...current.profile, vision: vision.trim() } : null })); setModal(null); }} />}
     {modal?.type === "goal" && <GoalForm goal={game.goals.find((item) => item.id === modal.goalId)} onClose={() => setModal(null)} onSave={(value) => saveGoal(value, modal.goalId)} />}

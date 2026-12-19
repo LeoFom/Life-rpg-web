@@ -15,7 +15,7 @@ export function RewardsView({ game, back, update }: {
   const [description, setDescription] = useState("");
   const [cost, setCost] = useState("");
   const gold = wallet(game.events).gold;
-  const questCount = game.events.filter((event) => event.kind === "quest").length - game.events.filter((event) => event.kind === "questUndo").length;
+  const questCount = game.quests.filter((item) => item.completedAt).length + game.occurrences.filter((item) => item.completedAt).length;
   const completedMilestones = game.milestones.filter((item) => item.completedAt && !item.archived).length;
   const trainingCount = game.sessions.filter((item) => item.status === "completed").length;
   const achievements = [

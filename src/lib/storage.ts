@@ -15,7 +15,7 @@ export function parseGame(raw: string): GameState {
   let data: unknown;
   try { data = JSON.parse(raw); }
   catch { throw new Error("Файл не містить коректний JSON."); }
-  if (!isRecord(data) || (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4)) {
+  if (!isRecord(data) || (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== 5)) {
     throw new Error("Невідома версія резервної копії.");
   }
   if (data.profile !== null && (!isRecord(data.profile) || !isString(data.profile.name) || !isString(data.profile.vision))) {
@@ -45,15 +45,19 @@ export function parseGame(raw: string): GameState {
     && (item.reps === null || (Number.isInteger(item.reps) && Number(item.reps) >= 0))
     && (item.durationSec === null || (Number.isInteger(item.durationSec) && Number(item.durationSec) >= 0))
     && [item.weightKg, item.distanceKm].every((value) => value === null || (isNumber(value) && value >= 0)) && isString(item.comment);
-  if (data.version === 4 && (
+  if (data.version >= 4 && (
     !isList(data.exercises, (item) => isString(item.id) && isString(item.title) && measure(item.measure) && typeof item.archived === "boolean") ||
     !isList(data.programs, (item) => isString(item.id) && isString(item.title) && typeof item.archived === "boolean"
       && (item.weekday === null || (Number.isInteger(item.weekday) && Number(item.weekday) >= 0 && Number(item.weekday) <= 6))
       && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 1 && Number(entry.plannedSets) <= 20)) ||
     !isList(data.sessions, (item) => isString(item.id) && isString(item.title) && ["draft", "active", "completed", "cancelled"].includes(String(item.status))
+      && (data.version === 4 || item.linkedQuestId === null || isString(item.linkedQuestId))
       && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && isString(entry.title) && measure(entry.measure)
         && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 0 && isList(entry.sets, setValid)))
   )) throw new Error("У файлі пошкоджено дані тренувань.");
+  if (data.version === 5 && (!isRecord(data.settings) || !["kg", "lb"].includes(String(data.settings.massUnit)) || !["km", "mi"].includes(String(data.settings.distanceUnit)))) {
+    throw new Error("У файлі пошкоджено налаштування одиниць.");
+  }
   const migrateQuest = (item: RecordValue) => ({
     ...item,
     archived: item.archived === true,
@@ -62,7 +66,7 @@ export function parseGame(raw: string): GameState {
   });
   return {
     ...data,
-    version: 4,
+    version: 5,
     quests: (data.quests as RecordValue[]).map(migrateQuest),
     templates: (data.templates as RecordValue[]).map(migrateQuest),
     occurrences: (data.occurrences as RecordValue[]).map(migrateQuest),
@@ -73,9 +77,10 @@ export function parseGame(raw: string): GameState {
     rewards: data.version === 1 ? [] : data.rewards,
     redemptions: data.version === 1 ? [] : data.redemptions,
     skills: data.version >= 3 ? data.skills : [],
-    exercises: data.version === 4 ? data.exercises : [],
-    programs: data.version === 4 ? data.programs : [],
-    sessions: data.version === 4 ? data.sessions : [],
+    exercises: data.version >= 4 ? data.exercises : [],
+    programs: data.version >= 4 ? data.programs : [],
+    sessions: data.version >= 4 ? (data.sessions as RecordValue[]).map((item) => ({ ...item, linkedQuestId: data.version === 4 ? null : item.linkedQuestId })) : [],
+    settings: data.version === 5 ? data.settings : { massUnit: "kg", distanceUnit: "km" },
   } as GameState;
 }
 

@@ -1,6 +1,9 @@
 export type Difficulty = "easy" | "normal" | "hard";
 export type RepeatRule = "once" | "daily" | "weekdays";
 import type { Exercise, TrainingProgram, TrainingSession } from "./training";
+export type MassUnit = "kg" | "lb";
+export type DistanceUnit = "km" | "mi";
+export type GameSettings = { massUnit: MassUnit; distanceUnit: DistanceUnit };
 
 export type Profile = {
   name: string;
@@ -96,7 +99,7 @@ export type Redemption = {
 };
 
 export type GameState = {
-  version: 4;
+  version: 5;
   profile: Profile | null;
   quests: Quest[];
   templates: QuestTemplate[];
@@ -110,10 +113,11 @@ export type GameState = {
   exercises: Exercise[];
   programs: TrainingProgram[];
   sessions: TrainingSession[];
+  settings: GameSettings;
 };
 
 export const emptyGame = (): GameState => ({
-  version: 4,
+  version: 5,
   profile: null,
   quests: [],
   templates: [],
@@ -127,6 +131,7 @@ export const emptyGame = (): GameState => ({
   exercises: [],
   programs: [],
   sessions: [],
+  settings: { massUnit: "kg", distanceUnit: "km" },
 });
 
 export function localDay(date = new Date()): string {
@@ -311,6 +316,7 @@ export function undoQuest(state: GameState, item: QuestItem): GameState {
   if (!item.quest.completedAt || !key) return state;
   const original = state.events.find((event) => event.sourceKey === key);
   if (!original) return state;
+  if (original.kind === "training") return state;
   const undoKey = `undo:${key}`;
   const event: RewardEvent = {
     ...original,
