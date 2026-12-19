@@ -18,6 +18,9 @@ export type Quest = {
   completedAt: string | null;
   completionNumber: number;
   lastRewardKey: string | null;
+  archived: boolean;
+  skillId: string | null;
+  goalId: string | null;
 };
 
 export type QuestTemplate = {
@@ -31,6 +34,8 @@ export type QuestTemplate = {
   startDay: string;
   archived: boolean;
   createdAt: string;
+  skillId: string | null;
+  goalId: string | null;
 };
 
 export type Occurrence = Quest & {
@@ -66,7 +71,10 @@ export type RewardEvent = {
   goldDelta: number;
   questId: string | null;
   ruleVersion: 1;
+  skillDeltas: Record<string, number>;
 };
+
+export type Skill = { id: string; title: string; archived: boolean; createdAt: string };
 
 export type PersonalReward = {
   id: string;
@@ -87,7 +95,7 @@ export type Redemption = {
 };
 
 export type GameState = {
-  version: 2;
+  version: 3;
   profile: Profile | null;
   quests: Quest[];
   templates: QuestTemplate[];
@@ -97,10 +105,11 @@ export type GameState = {
   events: RewardEvent[];
   rewards: PersonalReward[];
   redemptions: Redemption[];
+  skills: Skill[];
 };
 
 export const emptyGame = (): GameState => ({
-  version: 2,
+  version: 3,
   profile: null,
   quests: [],
   templates: [],
@@ -110,6 +119,7 @@ export const emptyGame = (): GameState => ({
   events: [],
   rewards: [],
   redemptions: [],
+  skills: [],
 });
 
 export function localDay(date = new Date()): string {
@@ -133,9 +143,10 @@ export function createGame(name: string, vision: string, firstQuest: string): Ga
     goldDelta: 5,
     questId: null,
     ruleVersion: 1,
+    skillDeltas: {},
   }];
   if (firstQuest.trim()) {
-    game.quests = [newQuest({ title: firstQuest, detail: "", difficulty: "normal", priority: 1, dueAt: null })];
+    game.quests = [newQuest({ title: firstQuest, detail: "", difficulty: "normal", priority: 1, dueAt: null, skillId: null, goalId: null })];
   }
   return game;
 }
@@ -146,6 +157,8 @@ export type QuestInput = {
   difficulty: Difficulty;
   priority: number;
   dueAt: string | null;
+  skillId: string | null;
+  goalId: string | null;
 };
 
 export function newQuest(input: QuestInput): Quest {
@@ -160,6 +173,9 @@ export function newQuest(input: QuestInput): Quest {
     completedAt: null,
     completionNumber: 0,
     lastRewardKey: null,
+    archived: false,
+    skillId: input.skillId,
+    goalId: input.goalId,
   };
 }
 
@@ -175,6 +191,8 @@ export function newTemplate(input: QuestInput, repeatRule: "daily" | "weekdays",
     startDay: localDay(),
     archived: false,
     createdAt: new Date().toISOString(),
+    skillId: input.skillId,
+    goalId: input.goalId,
   };
 }
 
@@ -196,6 +214,9 @@ export function ensureTodayOccurrences(state: GameState, now = new Date()): Game
       completedAt: null,
       completionNumber: 0,
       lastRewardKey: null,
+      archived: false,
+      skillId: template.skillId,
+      goalId: template.goalId,
       templateId: template.id,
       day,
     });
@@ -206,7 +227,7 @@ export function ensureTodayOccurrences(state: GameState, now = new Date()): Game
 export type QuestItem = { kind: "once" | "recurring"; quest: Quest | Occurrence };
 
 export function todayQuests(state: GameState, day = localDay()): QuestItem[] {
-  const oneOffs = state.quests.map((quest) => ({ kind: "once" as const, quest }));
+  const oneOffs = state.quests.filter((quest) => !quest.archived).map((quest) => ({ kind: "once" as const, quest }));
   const recurring = state.occurrences
     .filter((quest) => quest.day === day)
     .map((quest) => ({ kind: "recurring" as const, quest }));
@@ -268,6 +289,7 @@ export function completeQuest(state: GameState, item: QuestItem): GameState {
   const event: RewardEvent = {
     id: crypto.randomUUID(), sourceKey, kind: "quest", day, occurredAt: now,
     xpDelta: awardedXP, goldDelta: gold, questId: item.quest.id, ruleVersion: 1,
+    skillDeltas: item.quest.skillId ? { [item.quest.skillId]: awardedXP } : {},
   };
   return item.kind === "once"
     ? { ...state, quests: state.quests.map((quest) => quest.id === item.quest.id ? updated : quest), events: [...state.events, event] }
@@ -288,6 +310,7 @@ export function undoQuest(state: GameState, item: QuestItem): GameState {
     occurredAt: new Date().toISOString(),
     xpDelta: -original.xpDelta,
     goldDelta: -original.goldDelta,
+    skillDeltas: Object.fromEntries(Object.entries(original.skillDeltas).map(([id, xp]) => [id, -xp])),
   };
   const events = state.events.some((candidate) => candidate.sourceKey === undoKey)
     ? state.events : [...state.events, event];
@@ -315,6 +338,18 @@ export function redeemReward(state: GameState, rewardId: string): GameState {
     id: crypto.randomUUID(), sourceKey: `purchase:${redemption.id}`, kind: "purchase",
     day: localDay(), occurredAt: now, xpDelta: 0, goldDelta: -reward.cost,
     questId: null, ruleVersion: 1,
+    skillDeltas: {},
   };
   return { ...state, redemptions: [...state.redemptions, redemption], events: [...state.events, event] };
+}
+
+export function skillProgress(state: GameState, skillId: string) {
+  const xp = Math.max(0, state.events.reduce((sum, event) => sum + (event.skillDeltas[skillId] ?? 0), 0));
+  let spent = 0;
+  for (let level = 1; level <= 99; level += 1) {
+    const required = Math.round((150 + 10 * Math.pow(level - 1, 1.3)) / 10) * 10;
+    if (xp < spent + required) return { level, currentXP: xp - spent, requiredXP: required, totalXP: xp, fraction: (xp - spent) / required };
+    spent += required;
+  }
+  return { level: 100, currentXP: 0, requiredXP: 0, totalXP: xp, fraction: 1 };
 }

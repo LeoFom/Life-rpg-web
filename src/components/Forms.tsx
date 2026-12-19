@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "./Icon";
-import type { Difficulty, Goal, Milestone, QuestInput, RepeatRule } from "@/lib/game";
+import type { Difficulty, Goal, Milestone, Quest, QuestInput, QuestTemplate, RepeatRule, Skill } from "@/lib/game";
 
 export function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -28,17 +28,22 @@ function FieldLabel({ children }: { children: ReactNode }) {
   return <span className="mb-2 block text-sm font-medium text-muted">{children}</span>;
 }
 
-export function QuestForm({ onClose, onSave }: {
+export function QuestForm({ onClose, onSave, initial, skills, goals }: {
   onClose: () => void;
   onSave: (input: QuestInput, repeat: RepeatRule, weekdays: number[]) => void;
+  initial?: { quest: Quest | QuestTemplate; repeat: RepeatRule };
+  skills: Skill[];
+  goals: Goal[];
 }) {
-  const [title, setTitle] = useState("");
-  const [detail, setDetail] = useState("");
-  const [difficulty, setDifficulty] = useState<Difficulty>("normal");
-  const [priority, setPriority] = useState(1);
-  const [repeat, setRepeat] = useState<RepeatRule>("once");
-  const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
-  const [dueAt, setDueAt] = useState("");
+  const [title, setTitle] = useState(initial?.quest.title ?? "");
+  const [detail, setDetail] = useState(initial?.quest.detail ?? "");
+  const [difficulty, setDifficulty] = useState<Difficulty>(initial?.quest.difficulty ?? "normal");
+  const [priority, setPriority] = useState(initial?.quest.priority ?? 1);
+  const [repeat, setRepeat] = useState<RepeatRule>(initial?.repeat ?? "once");
+  const [weekdays, setWeekdays] = useState<number[]>(initial && "weekdays" in initial.quest ? initial.quest.weekdays : [1, 2, 3, 4, 5]);
+  const [dueAt, setDueAt] = useState(initial && "dueAt" in initial.quest ? initial.quest.dueAt?.slice(0, 10) ?? "" : "");
+  const [skillId, setSkillId] = useState(initial?.quest.skillId ?? "");
+  const [goalId, setGoalId] = useState(initial?.quest.goalId ?? "");
 
   const days = [{ id: 1, label: "Пн" }, { id: 2, label: "Вт" }, { id: 3, label: "Ср" }, { id: 4, label: "Чт" }, { id: 5, label: "Пт" }, { id: 6, label: "Сб" }, { id: 0, label: "Нд" }];
   function submit(event: FormEvent) {
@@ -47,10 +52,12 @@ export function QuestForm({ onClose, onSave }: {
     onSave({
       title, detail, difficulty, priority,
       dueAt: repeat === "once" && dueAt ? new Date(`${dueAt}T12:00:00`).toISOString() : null,
+      skillId: skillId || null,
+      goalId: goalId || null,
     }, repeat, weekdays);
   }
 
-  return <ModalShell title="Новий квест" onClose={onClose}>
+  return <ModalShell title={initial ? "Редагувати квест" : "Новий квест"} onClose={onClose}>
     <form className="space-y-5" onSubmit={submit}>
       <label className="block"><FieldLabel>Назва квесту</FieldLabel><input className="field" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Наприклад, пройти 20 хвилин" required maxLength={120} autoFocus /></label>
       <label className="block"><FieldLabel>Опис · необов’язково</FieldLabel><textarea className="field min-h-24 resize-y" value={detail} onChange={(event) => setDetail(event.target.value)} placeholder="Що саме потрібно зробити?" maxLength={500} /></label>
@@ -58,10 +65,12 @@ export function QuestForm({ onClose, onSave }: {
         <label><FieldLabel>Складність</FieldLabel><select className="field" value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}><option value="easy">Легка · 10 EXP</option><option value="normal">Звичайна · 25 EXP</option><option value="hard">Складна · 50 EXP</option></select></label>
         <label><FieldLabel>Пріоритет</FieldLabel><select className="field" value={priority} onChange={(event) => setPriority(Number(event.target.value))}><option value={0}>Низький</option><option value={1}>Звичайний</option><option value={2}>Високий</option></select></label>
       </div>
-      <label className="block"><FieldLabel>Повторення</FieldLabel><select className="field" value={repeat} onChange={(event) => setRepeat(event.target.value as RepeatRule)}><option value="once">Один раз</option><option value="daily">Щодня</option><option value="weekdays">У вибрані дні</option></select></label>
+      <label className="block"><FieldLabel>Повторення</FieldLabel><select className="field disabled:text-muted" value={repeat} disabled={!!initial && initial.repeat === "once"} onChange={(event) => setRepeat(event.target.value as RepeatRule)}><option value="once" disabled={!!initial && initial.repeat !== "once"}>Один раз</option><option value="daily" disabled={!!initial && initial.repeat === "once"}>Щодня</option><option value="weekdays" disabled={!!initial && initial.repeat === "once"}>У вибрані дні</option></select></label>
+      {skills.some((skill) => !skill.archived) && <label className="block"><FieldLabel>Навичка · необов’язково</FieldLabel><select className="field" value={skillId} onChange={(event) => setSkillId(event.target.value)}><option value="">Без прив’язки</option>{skills.filter((skill) => !skill.archived || skill.id === skillId).map((skill) => <option value={skill.id} key={skill.id}>{skill.title}</option>)}</select></label>}
+      {goals.some((goal) => !goal.archived) && <label className="block"><FieldLabel>Ціль · необов’язково</FieldLabel><select className="field" value={goalId} onChange={(event) => setGoalId(event.target.value)}><option value="">Без прив’язки</option>{goals.filter((goal) => !goal.archived || goal.id === goalId).map((goal) => <option value={goal.id} key={goal.id}>{goal.title}</option>)}</select></label>}
       {repeat === "once" && <label className="block"><FieldLabel>Термін · необов’язково</FieldLabel><input className="field" type="date" value={dueAt} onChange={(event) => setDueAt(event.target.value)} /></label>}
       {repeat === "weekdays" && <fieldset><legend className="mb-2 text-sm font-medium text-muted">Дні тижня</legend><div className="grid grid-cols-7 gap-1.5">{days.map((day) => <button type="button" key={day.id} aria-pressed={weekdays.includes(day.id)} onClick={() => setWeekdays((current) => current.includes(day.id) ? current.filter((item) => item !== day.id) : [...current, day.id])} className={`min-h-11 rounded-xl border text-sm font-semibold ${weekdays.includes(day.id) ? "border-mint bg-mint text-[#0b2118]" : "border-line bg-raised text-muted"}`}>{day.label}</button>)}</div>{weekdays.length === 0 && <p className="mt-2 text-sm text-[#f2c477]">Виберіть хоча б один день.</p>}</fieldset>}
-      <button className="action w-full" type="submit">Створити квест</button>
+      <button className="action w-full" type="submit">{initial ? "Зберегти зміни" : "Створити квест"}</button>
     </form>
   </ModalShell>;
 }

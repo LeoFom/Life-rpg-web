@@ -5,6 +5,8 @@ import { GoalForm, MilestoneForm, QuestForm, VisionForm } from "./Forms";
 import { Icon, type IconName } from "./Icon";
 import { RewardsView } from "./RewardsView";
 import { SettingsView } from "./SettingsView";
+import { SkillsView } from "./SkillsView";
+import { QuestManagerView } from "./QuestManagerView";
 import {
   completeQuest, createGame, ensureTodayOccurrences, goalProgress, levelProgress,
   newQuest, newTemplate, rankFor, todayQuests, undoQuest, wallet,
@@ -12,8 +14,8 @@ import {
 } from "@/lib/game";
 import { getGameSnapshot, getServerGameSnapshot, subscribeGame, updateGame } from "@/lib/gameStore";
 
-type Tab = "home" | "quests" | "character" | "path" | "rewards" | "settings";
-type Modal = { type: "quest" } | { type: "vision" } | { type: "goal"; goalId?: string } | { type: "milestone"; goalId: string; milestoneId?: string };
+type Tab = "home" | "quests" | "character" | "path" | "rewards" | "settings" | "skills";
+type Modal = { type: "quest"; questId?: string; templateId?: string } | { type: "vision" } | { type: "goal"; goalId?: string } | { type: "milestone"; goalId: string; milestoneId?: string };
 
 const nav: { id: Tab; label: string; icon: IconName }[] = [
   { id: "home", label: "Головна", icon: "home" },
@@ -85,14 +87,6 @@ function HomeView({ state, setTab, addQuest, toggleQuest }: { state: GameState; 
   return <div className="space-y-7"><HeroCard state={state} /><section className="space-y-3"><SectionHeading title="Пріоритети" action="Усі квести" onAction={() => setTab("quests")} />{priorities.length ? priorities.map((item) => <QuestRow key={item.quest.id} item={item} onToggle={() => toggleQuest(item)} />) : <EmptyState title="Сьогодні поки без квестів" description="Додай невелику дію, щоб почати рух." action="Додати квест" onAction={addQuest} />}</section>{goal && <section className="space-y-3"><SectionHeading title="Активна ціль" action="Мій шлях" onAction={() => setTab("path")} /><button className="card w-full p-5 text-left hover:border-[#627380]" onClick={() => setTab("path")}><p className="text-lg font-semibold">{goal.title}</p>{goal.outcome && <p className="mt-2 text-sm text-muted">{goal.outcome}</p>}{progress && progress.total > 0 && <div className="mt-4"><ProgressBar value={progress.fraction} label={`Прогрес цілі: ${progress.completed} із ${progress.total} етапів`} /><p className="mt-2 text-xs tabular-nums text-muted">{progress.completed} / {progress.total} етапів</p></div>}</button></section>}<button className="action flex w-full items-center justify-center gap-2" onClick={addQuest}><Icon name="plus" className="h-5 w-5" />Додати квест</button></div>;
 }
 
-function QuestsView({ state, addQuest, toggleQuest, archiveTemplate }: { state: GameState; addQuest: () => void; toggleQuest: (item: QuestItem) => void; archiveTemplate: (id: string) => void }) {
-  const items = todayQuests(state);
-  const active = items.filter((item) => !item.quest.completedAt);
-  const completed = items.filter((item) => item.quest.completedAt);
-  const templates = state.templates.filter((item) => !item.archived);
-  return <div className="space-y-7"><section className="space-y-3"><SectionHeading title="До виконання" action="Додати" onAction={addQuest} />{active.length ? active.map((item) => <QuestRow key={item.quest.id} item={item} onToggle={() => toggleQuest(item)} />) : <EmptyState title="Список порожній" description="Створи разовий або повторюваний квест." action="Створити квест" onAction={addQuest} />}</section>{completed.length > 0 && <section className="space-y-3"><SectionHeading title="Виконано" />{completed.map((item) => <QuestRow key={item.quest.id} item={item} onToggle={() => toggleQuest(item)} />)}</section>}{templates.length > 0 && <section className="space-y-3"><SectionHeading title="Розклад повторень" />{templates.map((template) => <div key={template.id} className="card flex items-center gap-3 p-4"><div className="min-w-0 flex-1"><p className="font-medium">{template.title}</p><p className="mt-1 text-xs text-muted">{template.repeatRule === "daily" ? "Щодня" : "Вибрані дні тижня"}</p></div><button className="muted-button px-3 text-sm" onClick={() => archiveTemplate(template.id)} aria-label={`Зупинити повторення: ${template.title}`}>Зупинити</button></div>)}</section>}</div>;
-}
-
 function CharacterView({ state }: { state: GameState }) {
   const points = wallet(state.events);
   const level = levelProgress(points.totalXP);
@@ -158,9 +152,18 @@ export default function LifeRPG() {
     setNotice(item.quest.completedAt ? "Виконання скасовано" : "Квест виконано");
   }
   function saveQuest(input: QuestInput, repeat: RepeatRule, weekdays: number[]) {
-    update((current) => repeat === "once"
-      ? { ...current, quests: [...current.quests, newQuest(input)] }
-      : ensureTodayOccurrences({ ...current, templates: [...current.templates, newTemplate(input, repeat, weekdays)] }));
+    update((current) => {
+      if (modal?.type === "quest" && modal.questId) {
+        return { ...current, quests: current.quests.map((quest) => quest.id === modal.questId ? { ...quest, ...input } : quest) };
+      }
+      if (modal?.type === "quest" && modal.templateId && repeat !== "once") {
+        return ensureTodayOccurrences({ ...current, templates: current.templates.map((template) => template.id === modal.templateId
+          ? { ...template, ...input, repeatRule: repeat, weekdays } : template) });
+      }
+      return repeat === "once"
+        ? { ...current, quests: [...current.quests, newQuest(input)] }
+        : ensureTodayOccurrences({ ...current, templates: [...current.templates, newTemplate(input, repeat, weekdays)] });
+    });
     setModal(null);
     setNotice("Квест створено");
   }
@@ -182,6 +185,10 @@ export default function LifeRPG() {
   if (!game) return <main className="flex min-h-dvh items-center justify-center text-muted">Завантаження Life RPG…</main>;
   if (!game.profile) return <Onboarding onStart={(name, vision, firstQuest) => updateGame(() => createGame(name, vision, firstQuest))} />;
 
+  const editingQuest = modal?.type === "quest" && modal.questId ? game.quests.find((quest) => quest.id === modal.questId) : undefined;
+  const editingTemplate = modal?.type === "quest" && modal.templateId ? game.templates.find((template) => template.id === modal.templateId) : undefined;
+  const questInitial = editingQuest ? { quest: editingQuest, repeat: "once" as const }
+    : editingTemplate ? { quest: editingTemplate, repeat: editingTemplate.repeatRule } : undefined;
   const titles: Record<Tab, { title: string; subtitle: string }> = {
     home: { title: "Головна", subtitle: "Твій поступ сьогодні" },
     quests: { title: "Квести", subtitle: "Кроки, які рухають вперед" },
@@ -189,23 +196,26 @@ export default function LifeRPG() {
     path: { title: "Мій шлях", subtitle: "Бачення, цілі та етапи" },
     rewards: { title: "Нагороди", subtitle: "Досягнення й особисті бажання" },
     settings: { title: "Дані", subtitle: "Профіль і резервна копія" },
+    skills: { title: "Навички", subtitle: "Досвід від реальних дій" },
   };
   let content: ReactNode;
   switch (tab) {
     case "home": content = <HomeView state={game} setTab={setTab} addQuest={() => setModal({ type: "quest" })} toggleQuest={toggleQuest} />; break;
-    case "quests": content = <QuestsView state={game} addQuest={() => setModal({ type: "quest" })} toggleQuest={toggleQuest} archiveTemplate={(id) => update((current) => ({ ...current, templates: current.templates.map((item) => item.id === id ? { ...item, archived: true } : item) }))} />; break;
-    case "character": content = <div className="space-y-6"><CharacterView state={game} /><div className="grid gap-3 sm:grid-cols-2"><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("rewards")}>Нагороди та досягнення<Icon name="chevron" className="h-5 w-5 text-muted" /></button><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("settings")}>Профіль і дані<Icon name="chevron" className="h-5 w-5 text-muted" /></button></div></div>; break;
+    case "quests": content = <QuestManagerView game={game} addQuest={() => setModal({ type: "quest" })} toggle={toggleQuest} editQuest={(questId) => setModal({ type: "quest", questId })} editTemplate={(templateId) => setModal({ type: "quest", templateId })} archiveQuest={(id) => update((current) => ({ ...current, quests: current.quests.map((item) => item.id === id ? { ...item, archived: true } : item) }))} restoreQuest={(id) => update((current) => ({ ...current, quests: current.quests.map((item) => item.id === id ? { ...item, archived: false } : item) }))} archiveTemplate={(id) => update((current) => ({ ...current, templates: current.templates.map((item) => item.id === id ? { ...item, archived: true } : item) }))} restoreTemplate={(id) => update((current) => ensureTodayOccurrences({ ...current, templates: current.templates.map((item) => item.id === id ? { ...item, archived: false } : item) }))} />; break;
+    case "character": content = <div className="space-y-6"><CharacterView state={game} /><div className="grid gap-3 sm:grid-cols-2"><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("skills")}>Мої навички<Icon name="chevron" className="h-5 w-5 text-muted" /></button><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("rewards")}>Нагороди та досягнення<Icon name="chevron" className="h-5 w-5 text-muted" /></button><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("settings")}>Профіль і дані<Icon name="chevron" className="h-5 w-5 text-muted" /></button></div></div>; break;
     case "path": content = <PathView state={game} goalId={goalId} setGoalId={setGoalId} setModal={setModal} changeGoal={(id, archived) => update((current) => ({ ...current, goals: current.goals.map((item) => item.id === id ? { ...item, archived } : item) }))} changeMilestone={changeMilestone} />; break;
     case "rewards": content = <RewardsView game={game} back={() => setTab("character")} update={update} />; break;
     case "settings": content = <SettingsView game={game} back={() => setTab("character")} update={update} />; break;
+    case "skills": content = <SkillsView game={game} back={() => setTab("character")} update={update} />; break;
   }
+  const selectedTab = tab === "rewards" || tab === "settings" || tab === "skills" ? "character" : tab;
 
   return <div className="min-h-dvh bg-background text-ink">
-    <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-line bg-surface p-5 md:flex"><div className="flex items-center gap-3 px-2 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2b3933] text-gold"><Icon name="path" className="h-6 w-6" /></div><span className="text-xl font-bold tracking-tight">Life RPG</span></div><nav aria-label="Основна навігація" className="mt-10 space-y-1">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={tab === item.id ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left font-medium ${tab === item.id ? "bg-[#244437] text-mint" : "text-muted hover:bg-raised hover:text-ink"}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}</nav><p className="mt-auto px-3 text-xs leading-relaxed text-[#98a6b2]">Твій поступ зберігається локально в цьому браузері.</p></aside>
+    <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-line bg-surface p-5 md:flex"><div className="flex items-center gap-3 px-2 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2b3933] text-gold"><Icon name="path" className="h-6 w-6" /></div><span className="text-xl font-bold tracking-tight">Life RPG</span></div><nav aria-label="Основна навігація" className="mt-10 space-y-1">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left font-medium ${selectedTab === item.id ? "bg-[#244437] text-mint" : "text-muted hover:bg-raised hover:text-ink"}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}</nav><p className="mt-auto px-3 text-xs leading-relaxed text-[#98a6b2]">Твій поступ зберігається локально в цьому браузері.</p></aside>
     <main className="mx-auto w-full max-w-[1140px] px-4 pb-[calc(106px+env(safe-area-inset-bottom))] pt-7 sm:px-6 md:pl-[calc(240px+32px)] md:pr-8 md:pb-12 md:pt-10"><header className="mb-7"><p className="text-sm font-medium text-mint">Life RPG</p><h1 className="mt-1 text-[clamp(2.25rem,8vw,3.25rem)] font-bold leading-tight tracking-tight">{goalId && tab === "path" ? "Ціль" : titles[tab].title}</h1><p className="mt-1 text-sm text-muted">{goalId && tab === "path" ? "Етапи твого шляху" : titles[tab].subtitle}</p></header><div className="max-w-[760px]">{error && <div role="alert" className="mb-5 rounded-xl border border-[#a26368] bg-[#3b2528] p-4 text-sm text-[#ffd9db]">{error}</div>}{content}</div></main>
-    <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#171d23]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"><div className="mx-auto grid max-w-lg grid-cols-4">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={tab === item.id ? "page" : undefined} className={`flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-medium ${tab === item.id ? "text-mint" : "text-[#98a6b2]"}`}><Icon name={item.icon} className="h-6 w-6" /><span>{item.label}</span></button>)}</div></nav>
+    <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#171d23]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"><div className="mx-auto grid max-w-lg grid-cols-4">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-medium ${selectedTab === item.id ? "text-mint" : "text-[#98a6b2]"}`}><Icon name={item.icon} className="h-6 w-6" /><span>{item.label}</span></button>)}</div></nav>
     {notice && <div role="status" className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 rounded-full border border-line bg-raised px-4 py-2 text-sm shadow-xl md:bottom-6">{notice}<button className="ml-3 text-mint" onClick={() => setNotice("")} aria-label="Закрити сповіщення">×</button></div>}
-    {modal?.type === "quest" && <QuestForm onClose={() => setModal(null)} onSave={saveQuest} />}
+    {modal?.type === "quest" && <QuestForm key={modal.questId ?? modal.templateId ?? "new"} onClose={() => setModal(null)} onSave={saveQuest} skills={game.skills} goals={game.goals} initial={questInitial} />}
     {modal?.type === "vision" && <VisionForm initial={game.profile.vision} onClose={() => setModal(null)} onSave={(vision) => { update((current) => ({ ...current, profile: current.profile ? { ...current.profile, vision: vision.trim() } : null })); setModal(null); }} />}
     {modal?.type === "goal" && <GoalForm goal={game.goals.find((item) => item.id === modal.goalId)} onClose={() => setModal(null)} onSave={(value) => saveGoal(value, modal.goalId)} />}
     {modal?.type === "milestone" && <MilestoneForm milestone={game.milestones.find((item) => item.id === modal.milestoneId)} onClose={() => setModal(null)} onSave={(title) => saveMilestone(title, modal.goalId, modal.milestoneId)} />}
