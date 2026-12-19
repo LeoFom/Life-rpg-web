@@ -3,6 +3,8 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { GoalForm, MilestoneForm, QuestForm, VisionForm } from "./Forms";
 import { Icon, type IconName } from "./Icon";
+import { RewardsView } from "./RewardsView";
+import { SettingsView } from "./SettingsView";
 import {
   completeQuest, createGame, ensureTodayOccurrences, goalProgress, levelProgress,
   newQuest, newTemplate, rankFor, todayQuests, undoQuest, wallet,
@@ -10,7 +12,7 @@ import {
 } from "@/lib/game";
 import { getGameSnapshot, getServerGameSnapshot, subscribeGame, updateGame } from "@/lib/gameStore";
 
-type Tab = "home" | "quests" | "character" | "path";
+type Tab = "home" | "quests" | "character" | "path" | "rewards" | "settings";
 type Modal = { type: "quest" } | { type: "vision" } | { type: "goal"; goalId?: string } | { type: "milestone"; goalId: string; milestoneId?: string };
 
 const nav: { id: Tab; label: string; icon: IconName }[] = [
@@ -135,6 +137,7 @@ export default function LifeRPG() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [notice, setNotice] = useState("");
 
+  useEffect(() => { window.scrollTo(0, 0); }, [tab, goalId]);
   useEffect(() => {
     const timer = window.setInterval(() => updateGame(ensureTodayOccurrences), 60_000);
     return () => window.clearInterval(timer);
@@ -145,7 +148,7 @@ export default function LifeRPG() {
     }
   }, []);
 
-  function update(work: (current: GameState) => GameState) { updateGame(work); }
+  function update(work: (current: GameState) => GameState) { return updateGame(work); }
   function toggleQuest(item: QuestItem) {
     update((current) => {
       const quest = item.kind === "once" ? current.quests.find((candidate) => candidate.id === item.quest.id) : current.occurrences.find((candidate) => candidate.id === item.quest.id);
@@ -184,13 +187,17 @@ export default function LifeRPG() {
     quests: { title: "Квести", subtitle: "Кроки, які рухають вперед" },
     character: { title: "Герой", subtitle: "Твоя історія в цифрах" },
     path: { title: "Мій шлях", subtitle: "Бачення, цілі та етапи" },
+    rewards: { title: "Нагороди", subtitle: "Досягнення й особисті бажання" },
+    settings: { title: "Дані", subtitle: "Профіль і резервна копія" },
   };
   let content: ReactNode;
   switch (tab) {
     case "home": content = <HomeView state={game} setTab={setTab} addQuest={() => setModal({ type: "quest" })} toggleQuest={toggleQuest} />; break;
     case "quests": content = <QuestsView state={game} addQuest={() => setModal({ type: "quest" })} toggleQuest={toggleQuest} archiveTemplate={(id) => update((current) => ({ ...current, templates: current.templates.map((item) => item.id === id ? { ...item, archived: true } : item) }))} />; break;
-    case "character": content = <CharacterView state={game} />; break;
+    case "character": content = <div className="space-y-6"><CharacterView state={game} /><div className="grid gap-3 sm:grid-cols-2"><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("rewards")}>Нагороди та досягнення<Icon name="chevron" className="h-5 w-5 text-muted" /></button><button className="card flex min-h-14 items-center justify-between gap-3 px-4 font-semibold hover:border-[#627380]" onClick={() => setTab("settings")}>Профіль і дані<Icon name="chevron" className="h-5 w-5 text-muted" /></button></div></div>; break;
     case "path": content = <PathView state={game} goalId={goalId} setGoalId={setGoalId} setModal={setModal} changeGoal={(id, archived) => update((current) => ({ ...current, goals: current.goals.map((item) => item.id === id ? { ...item, archived } : item) }))} changeMilestone={changeMilestone} />; break;
+    case "rewards": content = <RewardsView game={game} back={() => setTab("character")} update={update} />; break;
+    case "settings": content = <SettingsView game={game} back={() => setTab("character")} update={update} />; break;
   }
 
   return <div className="min-h-dvh bg-background text-ink">

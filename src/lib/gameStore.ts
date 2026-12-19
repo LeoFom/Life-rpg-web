@@ -32,13 +32,17 @@ export function subscribeGame(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function updateGame(work: (current: GameState) => GameState): void {
+export function updateGame(work: (current: GameState) => GameState): boolean {
   const current = getGameSnapshot().game ?? emptyGame();
   const next = work(current);
-  if (next === current) return;
-  let error = "";
+  if (next === current) return false;
   try { saveGame(next); }
-  catch { error = "Не вдалося зберегти дані в браузері. Перевір вільне місце та налаштування приватності."; }
-  snapshot = { game: next, error };
+  catch {
+    snapshot = { game: current, error: "Не вдалося зберегти дані в браузері. Перевір вільне місце та налаштування приватності." };
+    for (const listener of listeners) listener();
+    return false;
+  }
+  snapshot = { game: next, error: "" };
   for (const listener of listeners) listener();
+  return true;
 }

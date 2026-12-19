@@ -59,7 +59,7 @@ export type Milestone = {
 export type RewardEvent = {
   id: string;
   sourceKey: string;
-  kind: "onboarding" | "quest" | "questUndo";
+  kind: "onboarding" | "quest" | "questUndo" | "purchase";
   day: string;
   occurredAt: string;
   xpDelta: number;
@@ -68,8 +68,26 @@ export type RewardEvent = {
   ruleVersion: 1;
 };
 
+export type PersonalReward = {
+  id: string;
+  title: string;
+  description: string;
+  cost: number;
+  archived: boolean;
+  createdAt: string;
+};
+
+export type Redemption = {
+  id: string;
+  rewardId: string;
+  title: string;
+  cost: number;
+  redeemedAt: string;
+  usedAt: string | null;
+};
+
 export type GameState = {
-  version: 1;
+  version: 2;
   profile: Profile | null;
   quests: Quest[];
   templates: QuestTemplate[];
@@ -77,10 +95,12 @@ export type GameState = {
   goals: Goal[];
   milestones: Milestone[];
   events: RewardEvent[];
+  rewards: PersonalReward[];
+  redemptions: Redemption[];
 };
 
 export const emptyGame = (): GameState => ({
-  version: 1,
+  version: 2,
   profile: null,
   quests: [],
   templates: [],
@@ -88,6 +108,8 @@ export const emptyGame = (): GameState => ({
   goals: [],
   milestones: [],
   events: [],
+  rewards: [],
+  redemptions: [],
 });
 
 export function localDay(date = new Date()): string {
@@ -279,4 +301,20 @@ export function goalProgress(state: GameState, goalId: string) {
   const active = state.milestones.filter((item) => item.goalId === goalId && !item.archived);
   const completed = active.filter((item) => item.completedAt !== null).length;
   return { completed, total: active.length, fraction: active.length ? completed / active.length : 0 };
+}
+
+export function redeemReward(state: GameState, rewardId: string): GameState {
+  const reward = state.rewards.find((item) => item.id === rewardId && !item.archived);
+  if (!reward || !Number.isInteger(reward.cost) || reward.cost <= 0 || wallet(state.events).gold < reward.cost) return state;
+  const now = new Date().toISOString();
+  const redemption: Redemption = {
+    id: crypto.randomUUID(), rewardId, title: reward.title, cost: reward.cost,
+    redeemedAt: now, usedAt: null,
+  };
+  const event: RewardEvent = {
+    id: crypto.randomUUID(), sourceKey: `purchase:${redemption.id}`, kind: "purchase",
+    day: localDay(), occurredAt: now, xpDelta: 0, goldDelta: -reward.cost,
+    questId: null, ruleVersion: 1,
+  };
+  return { ...state, redemptions: [...state.redemptions, redemption], events: [...state.events, event] };
 }
