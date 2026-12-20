@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
 import { GoalForm, MilestoneForm, QuestForm, VisionForm } from "./Forms";
 import { Icon, type IconName } from "./Icon";
@@ -150,6 +150,9 @@ export default function LifeRPG() {
   const [journalDay, setJournalDay] = useState("");
   const [modal, setModal] = useState<Modal | null>(null);
   const [notice, setNotice] = useState("");
+  const [celebration, setCelebration] = useState<{ title: string; detail: string } | null>(null);
+  const [coinGain, setCoinGain] = useState(0);
+  const previousWallet = useRef<{ xp: number; gold: number } | null>(null);
 
   useEffect(() => { window.scrollTo(0, 0); }, [tab, goalId]);
   useEffect(() => {
@@ -157,6 +160,27 @@ export default function LifeRPG() {
     const timer = window.setTimeout(() => setNotice(""), 5_000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    if (!game) { previousWallet.current = null; return; }
+    const balance = wallet(game.events);
+    const previous = previousWallet.current;
+    if (previous && balance.totalXP > previous.xp) {
+      const level = levelProgress(balance.totalXP).level;
+      if (level > levelProgress(previous.xp).level) setCelebration({ title: `Рівень ${level}!`, detail: `Новий ранг: ${rankFor(level)}` });
+    }
+    if (previous && balance.gold > previous.gold) setCoinGain(balance.gold - previous.gold);
+    previousWallet.current = { xp: balance.totalXP, gold: balance.gold };
+  }, [game]);
+  useEffect(() => {
+    if (!celebration) return;
+    const timer = window.setTimeout(() => setCelebration(null), 3_000);
+    return () => window.clearTimeout(timer);
+  }, [celebration]);
+  useEffect(() => {
+    if (!coinGain) return;
+    const timer = window.setTimeout(() => setCoinGain(0), 1_800);
+    return () => window.clearTimeout(timer);
+  }, [coinGain]);
   useEffect(() => {
     const timer = window.setInterval(() => updateGame(ensureTodayOccurrences), 60_000);
     return () => window.clearInterval(timer);
@@ -212,7 +236,15 @@ export default function LifeRPG() {
     setModal(null);
   }
   function changeMilestone(id: string, action: "toggle" | "archive" | "restore") {
+    const milestone = game?.milestones.find((item) => item.id === id);
     update((current) => ({ ...current, milestones: current.milestones.map((item) => item.id !== id ? item : action === "toggle" ? { ...item, completedAt: item.completedAt ? null : new Date().toISOString() } : { ...item, archived: action === "archive" }) }));
+    if (action === "toggle" && milestone && !milestone.completedAt) {
+      const updated = getGameSnapshot().game;
+      const progress = updated && goalProgress(updated, milestone.goalId);
+      if (progress && progress.total > 0 && progress.completed === progress.total) {
+        setCelebration({ title: "Ціль досягнуто!", detail: updated?.goals.find((item) => item.id === milestone.goalId)?.title ?? "Усі етапи завершено" });
+      }
+    }
   }
 
   if (error && !game) return <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-5"><h1 className="text-2xl font-bold">Дані недоступні</h1><p className="mt-3 text-muted">{error}</p></main>;
@@ -253,6 +285,8 @@ export default function LifeRPG() {
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-line bg-surface p-5 md:flex"><div className="flex items-center gap-3 px-2 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2b3933] text-gold"><Icon name="path" className="h-6 w-6" /></div><span className="text-xl font-bold tracking-tight">Life RPG</span></div><nav aria-label="Основна навігація" className="mt-10 space-y-1">{nav.map((item) => <button key={item.id} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left font-medium ${selectedTab === item.id ? "bg-[#244437] text-mint" : "text-muted hover:bg-raised hover:text-ink"}`}><Icon name={item.icon} active={selectedTab === item.id} className="h-5 w-5" />{item.label}</button>)}</nav><p className="mt-auto px-3 text-xs leading-relaxed text-muted">Твій поступ зберігається локально в цьому браузері.</p></aside>
     <main className="mx-auto w-full max-w-[1140px] px-4 pb-[calc(80px+env(safe-area-inset-bottom))] pt-[calc(16px+env(safe-area-inset-top))] sm:px-6 md:pb-12 md:pl-[calc(240px+32px)] md:pr-8 md:pt-10"><div className="max-w-[760px]"><header className="mb-5 flex min-h-12 items-center justify-between gap-3"><div className="min-w-0">{tab === "home" && <p className="text-[13px] capitalize text-muted">{dateFromDay(localDay()).toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" })}</p>}<h1 className="text-[28px] font-bold leading-tight tracking-tight">{tab === "home" ? `Привіт, ${greetingName}!` : goalId && tab === "path" ? "Ціль" : titles[tab]}</h1></div>{headerAction && <button className="icon-button shrink-0" onClick={headerAction.run} aria-label={headerAction.label} title={headerAction.label}><Icon name={headerAction.icon} className="h-6 w-6" /></button>}</header>{error && <div role="alert" className="mb-5 rounded-xl border border-danger bg-[#3b2528] p-4 text-sm text-[#ffd9db]">{error}</div>}{content}</div></main>
     <nav aria-label="Основна навігація" className="bottom-nav fixed inset-x-0 bottom-0 z-30 px-1 pb-[env(safe-area-inset-bottom)] md:hidden"><div className="mx-auto grid max-w-lg grid-cols-5">{nav.map((item) => <button key={item.id} aria-label={item.label} onClick={() => { setTab(item.id); setGoalId(null); }} aria-current={selectedTab === item.id ? "page" : undefined} className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[11px] font-medium ${selectedTab === item.id ? "text-mint" : "text-muted"}`}><Icon name={item.icon} active={selectedTab === item.id} className="h-[23px] w-[23px]" /><span className="whitespace-nowrap">{item.mobileLabel}</span></button>)}</div></nav>
+    {coinGain > 0 && <div aria-hidden="true" className="coin-burst fixed right-4 top-[calc(80px+env(safe-area-inset-top))] z-40 flex items-center gap-1 rounded-full bg-raised px-3 py-2 font-semibold text-gold shadow-xl"><Icon name="coin" className="h-5 w-5" />+{coinGain}</div>}
+    {celebration && <div role="status" className="celebration fixed inset-x-4 top-1/3 z-50 mx-auto flex max-w-xs flex-col items-center rounded-[20px] border border-[#756143] bg-[#272723] px-6 py-5 text-center shadow-2xl"><Icon name="spark" className="h-8 w-8 text-gold" /><strong className="mt-2 text-xl text-ink">{celebration.title}</strong><span className="mt-1 text-sm text-muted">{celebration.detail}</span></div>}
     {notice && <div role="status" className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-40 w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-xl border border-line bg-raised px-4 py-3 text-sm shadow-xl md:bottom-6">{notice}<button className="ml-3 text-mint" onClick={() => setNotice("")} aria-label="Закрити сповіщення">×</button></div>}
     {modal?.type === "quest" && <QuestForm key={modal.questId ?? modal.templateId ?? "new"} onClose={() => setModal(null)} onSave={saveQuest} skills={game.skills} goals={game.goals} initial={questInitial} />}
     {modal?.type === "vision" && <VisionForm initial={game.profile.vision} onClose={() => setModal(null)} onSave={(vision) => { update((current) => ({ ...current, profile: current.profile ? { ...current.profile, vision: vision.trim() } : null })); setModal(null); }} />}

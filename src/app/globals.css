@@ -70,4 +70,11 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: no-preference) {
   .progress-fill { transition: width 220ms ease; }
   .action, .muted-button, .icon-button, .segmented > button { transition: background-color 180ms ease, color 180ms ease; }
+  .coin-burst { animation: reward-appear 240ms ease-out both; }
+  .celebration { animation: reward-appear 300ms ease-out both; }
+}
+
+@keyframes reward-appear {
+  from { opacity: 0; transform: translateY(10px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
