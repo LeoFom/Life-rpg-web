@@ -1,8 +1,11 @@
 "use client";
 
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
-import { todayQuests, type GameSettings, type GameState } from "@/lib/game";
+import { localDay, todayQuests, type GameSettings, type GameState } from "@/lib/game";
+import { periodFor, periodStats } from "@/lib/analytics";
 import { getGameSnapshot } from "@/lib/gameStore";
+import { Icon } from "./Icon";
+import { ukCount } from "@/lib/ukPlural";
 import {
   allExercises, builtInExercises, cancelTraining, canonicalDistance, canonicalMass, completedWorkSets,
   correctTraining, displayDistance, displayMass, finishTraining, measureLabel, newTrainingSet,
@@ -96,6 +99,7 @@ function ProgramEditor({ game, initial, update, close, notify }: { game: GameSta
     <div className="space-y-2">{entries.map((entry, index) => <div key={entry.id} className="flex items-center gap-2 rounded-xl border border-line p-2"><div className="min-w-0 flex-1"><p className="truncate font-semibold">{exercises.find((item) => item.id === entry.exerciseId)?.title ?? "Видалена вправа"}</p><p className="text-xs text-muted">Планових робочих підходів</p></div><input className="field w-20 px-2 text-center" type="number" min={1} max={20} aria-label={`Підходів: вправа ${index + 1}`} value={entry.plannedSets} onChange={(event) => setEntries((current) => current.map((item) => item.id === entry.id ? { ...item, plannedSets: Math.max(1, Math.min(20, Number(event.target.value) || 1)) } : item))} /><button type="button" className="quiet-action px-2" onClick={() => setEntries((current) => current.filter((item) => item.id !== entry.id))} aria-label={`Видалити вправу ${index + 1}`}>×</button></div>)}</div>
     <div className="flex gap-2"><select className="field min-w-0 flex-1" aria-label="Вправа для програми" value={chosen} onChange={(event) => setChosen(event.target.value)}>{exercises.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select><button type="button" className="muted-button min-w-16 px-3" disabled={!chosen} onClick={() => setEntries((current) => [...current, { id: crypto.randomUUID(), exerciseId: chosen, plannedSets: 3 }])}>Додати</button></div>
     <button className="action w-full" type="submit">Зберегти програму</button>
+    {initial && <button className="quiet-action w-full text-sm text-danger" type="button" onClick={() => { if (update((state) => ({ ...state, programs: state.programs.map((item) => item.id === initial.id ? { ...item, archived: true } : item) }))) { close(); notify("Програму перенесено до архіву."); } }}>Архівувати програму</button>}
   </form>;
 }
 
@@ -103,12 +107,11 @@ function ProgramsSection({ game, update, notify }: { game: GameState; update: Up
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const active = game.programs.filter((item) => !item.archived);
   const archived = game.programs.filter((item) => item.archived);
-  const exercises = [...builtInExercises, ...game.exercises];
   const editor = editing === "new" ? undefined : game.programs.find((item) => item.id === editing);
   if (editing) return <ProgramEditor key={editing} game={game} initial={editor} update={update} close={() => setEditing(null)} notify={notify} />;
-  return <section className="space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="text-xl font-bold">Твої програми</h2><button className="quiet-action px-2" onClick={() => setEditing("new")}>+ Створити</button></div>
-    {active.length === 0 && <p className="card p-4 text-sm text-muted">Створи програму з вправами й кількістю підходів, щоб почати тренування за планом.</p>}
-    {active.map((item) => <article className="card p-4" key={item.id}><div className="flex items-start justify-between gap-2"><div><h3 className="font-bold">{item.title}</h3><p className="mt-1 text-sm text-muted">{item.weekday === null ? "Будь-який день" : days[item.weekday]} · {item.entries.length} вправ</p></div><button className="quiet-action px-2 text-sm" onClick={() => setEditing(item.id)}>Змінити</button></div><p className="mt-3 text-sm text-muted">{item.entries.map((entry) => exercises.find((exercise) => exercise.id === entry.exerciseId)?.title ?? "Видалена вправа").join(" · ")}</p><div className="mt-3 flex gap-2"><button className="muted-button min-w-0 flex-1 px-3" onClick={() => { if (update((state) => startTraining(state, item.id))) notify("Тренування за програмою почато."); }}>Почати</button><button className="muted-button px-3 text-sm" onClick={() => { if (update((state) => ({ ...state, programs: state.programs.map((program) => program.id === item.id ? { ...program, archived: true } : program) }))) notify("Програму перенесено до архіву."); }}>Архівувати</button></div></article>)}
+  return <section className="space-y-2.5"><div className="flex items-center justify-between gap-2"><h2 className="text-[19px] font-semibold">Мої програми</h2><button className="quiet-action px-2 text-sm" onClick={() => setEditing("new")}>+ Створити</button></div>
+    {active.length === 0 && <p className="rounded-2xl bg-surface p-4 text-sm text-muted">Створи програму з вправами й підходами. Її можна буде запускати одним дотиком.</p>}
+    {active.map((item) => <article className="list-row flex items-center gap-2 px-3 py-3" key={item.id}><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-raised text-mint"><Icon name="training" className="h-5 w-5" /></span><div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{item.title}</h3><p className="mt-0.5 text-[13px] text-muted">{ukCount(item.entries.length, "вправа", "вправи", "вправ")} · {ukCount(item.entries.reduce((sum, entry) => sum + entry.plannedSets, 0), "підхід", "підходи", "підходів")}{item.weekday === null ? "" : ` · ${days[item.weekday]}`}</p></div><button className="icon-button shrink-0" onClick={() => setEditing(item.id)} aria-label={`Змінити програму ${item.title}`}><Icon name="edit" className="h-5 w-5" /></button><button className="icon-button shrink-0 text-mint" onClick={() => { if (update((state) => startTraining(state, item.id))) notify("Тренування за програмою почато."); }} aria-label={`Почати тренування ${item.title}`}><Icon name="play" className="h-6 w-6" /></button></article>)}
     {archived.length > 0 && <div className="space-y-2 pt-3"><h3 className="text-lg font-semibold">Архів програм</h3>{archived.map((item) => <div key={item.id} className="card flex items-center justify-between gap-3 p-4"><span className="min-w-0 truncate font-medium text-muted">{item.title}</span><button className="quiet-action shrink-0" onClick={() => { if (update((state) => ({ ...state, programs: state.programs.map((program) => program.id === item.id ? { ...program, archived: false } : program) }))) notify("Програму відновлено."); }}>Відновити</button></div>)}</div>}
   </section>;
 }
@@ -160,12 +163,18 @@ function TrainingHistory({ game, update, notify }: { game: GameState; update: Up
   </section>;
 }
 
-export function TrainingView({ game, update, openStatistics }: { game: GameState; update: Update; openStatistics: () => void }) {
+export function TrainingView({ game, update }: { game: GameState; update: Update }) {
   const [section, setSection] = useState<"programs" | "library" | "history">("programs");
   const [customName, setCustomName] = useState("");
   const [customMeasure, setCustomMeasure] = useState<Measure>("weightReps");
+  const [librarySearch, setLibrarySearch] = useState("");
   const [notice, setNotice] = useState("");
   const active = game.sessions.find((item) => item.status === "draft" || item.status === "active");
+  const period = periodFor("week");
+  const weeklySessions = game.sessions.filter((item) => item.status === "completed" && item.completedAt && localDay(new Date(item.completedAt)) >= period.start && localDay(new Date(item.completedAt)) <= period.end);
+  const weeklyMinutes = Math.round(weeklySessions.reduce((sum, item) => sum + Math.max(0, new Date(item.completedAt ?? item.startedAt).getTime() - new Date(item.startedAt).getTime()), 0) / 60_000);
+  const weeklyXP = periodStats(game, period).sources.training;
+  const exercises = [...builtInExercises, ...game.exercises.filter((item) => !item.archived)].filter((item) => item.title.toLocaleLowerCase("uk-UA").includes(librarySearch.trim().toLocaleLowerCase("uk-UA")));
   const addCustom = (event: FormEvent) => {
     event.preventDefault();
     if (!customName.trim()) return;
@@ -174,12 +183,12 @@ export function TrainingView({ game, update, openStatistics }: { game: GameState
   };
   return <div className="space-y-5">
     {notice && <div role="status" className="rounded-xl border border-mint bg-[#1c3b32] p-3 text-sm text-mint">{notice}</div>}
-    {!active && <button className="quiet-action w-full rounded-xl border border-line" onClick={openStatistics}>Статистика тренувань і EXP</button>}
     {active ? <SessionEditor game={game} session={active} update={update} notify={setNotice} /> : <>
-      <button className="action w-full" onClick={() => { if (update((state) => startTraining(state, null))) setNotice("Вільне тренування почато."); }}>+ Почати вільне тренування</button>
-      <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Розділи тренувань">{(["programs", "library", "history"] as const).map((id) => <button key={id} role="tab" aria-selected={section === id} className={`min-h-11 rounded-xl border px-1 text-sm font-semibold ${section === id ? "border-mint bg-[#1c3b32] text-mint" : "border-line text-muted"}`} onClick={() => setSection(id)}>{id === "programs" ? "Програми" : id === "library" ? "Вправи" : "Історія"}</button>)}</div>
+      <div className="grid grid-cols-3 gap-2" aria-label="За цей тиждень"><div className="card px-2 py-3 text-center"><strong className="block text-2xl tabular-nums">{weeklySessions.length}</strong><span className="mt-1 block text-xs text-muted">Тренувань</span></div><div className="card px-2 py-3 text-center"><strong className="block text-2xl tabular-nums">{weeklyMinutes} хв</strong><span className="mt-1 block text-xs text-muted">Час</span></div><div className="card px-2 py-3 text-center"><strong className="block text-2xl tabular-nums text-mint">{weeklyXP}</strong><span className="mt-1 block text-xs text-muted">EXP</span></div></div>
+      <button className="action flex w-full items-center justify-center gap-2" onClick={() => { if (update((state) => startTraining(state, null))) setNotice("Вільне тренування почато."); }}><Icon name="play" className="h-5 w-5" />Почати тренування</button>
+      <div className="segmented" role="tablist" aria-label="Розділи тренувань">{(["programs", "library", "history"] as const).map((id) => <button key={id} role="tab" aria-selected={section === id} className="px-1 text-sm" onClick={() => setSection(id)}>{id === "programs" ? "Програми" : id === "library" ? "Вправи" : "Історія"}</button>)}</div>
       {section === "programs" && <ProgramsSection game={game} update={update} notify={setNotice} />}
-      {section === "library" && <div className="space-y-3"><h2 className="text-xl font-bold">Бібліотека вправ</h2><form onSubmit={addCustom} className="card space-y-3 p-4"><p className="font-semibold">Власна вправа</p><label className="block text-sm text-muted">Назва<input className="field mt-1" required maxLength={80} value={customName} onChange={(event) => setCustomName(event.target.value)} /></label><label className="block text-sm text-muted">Що вимірювати<select className="field mt-1" value={customMeasure} onChange={(event) => setCustomMeasure(event.target.value as Measure)}>{measures.map((item) => <option key={item} value={item}>{measureLabel[item]}</option>)}</select></label><button className="action w-full">Додати вправу</button></form>{[...builtInExercises, ...game.exercises.filter((item) => !item.archived)].map((item) => { const record = personalRecord(game, item.id, game.settings); return <div className="card flex min-h-14 items-center justify-between gap-3 px-4 py-2" key={item.id}><div><p className="font-semibold">{item.title}</p><p className="text-xs text-muted">{measureLabel[item.measure]}</p>{record && <p className="mt-1 text-xs text-gold">{record.label}: {record.value}</p>}</div>{item.custom && <button className="quiet-action px-2 text-sm" onClick={() => update((state) => ({ ...state, exercises: state.exercises.map((exercise) => exercise.id === item.id ? { ...exercise, archived: true } : exercise) }))}>Архів</button>}</div>; })}</div>}
+      {section === "library" && <div className="space-y-3"><h2 className="text-[19px] font-semibold">Бібліотека вправ</h2><label className="block text-sm text-muted">Пошук вправ<input className="field mt-1" type="search" value={librarySearch} onChange={(event) => setLibrarySearch(event.target.value)} placeholder="Назва вправи" /></label><form onSubmit={addCustom} className="card space-y-3 p-4"><p className="font-semibold">Власна вправа</p><label className="block text-sm text-muted">Назва<input className="field mt-1" required maxLength={80} value={customName} onChange={(event) => setCustomName(event.target.value)} /></label><label className="block text-sm text-muted">Що вимірювати<select className="field mt-1" value={customMeasure} onChange={(event) => setCustomMeasure(event.target.value as Measure)}>{measures.map((item) => <option key={item} value={item}>{measureLabel[item]}</option>)}</select></label><button className="action w-full">Додати вправу</button></form>{exercises.length === 0 && <p className="text-sm text-muted">За цим запитом вправ немає.</p>}{exercises.map((item) => { const record = personalRecord(game, item.id, game.settings); return <div className="list-row flex min-h-14 items-center justify-between gap-3 px-4 py-2" key={item.id}><div><p className="font-semibold">{item.title}</p><p className="text-xs text-muted">{measureLabel[item.measure]}</p>{record && <p className="mt-1 text-xs text-gold">{record.label}: {record.value}</p>}</div>{item.custom && <button className="quiet-action px-2 text-sm" onClick={() => update((state) => ({ ...state, exercises: state.exercises.map((exercise) => exercise.id === item.id ? { ...exercise, archived: true } : exercise) }))}>Архів</button>}</div>; })}</div>}
       {section === "history" && <TrainingHistory game={game} update={update} notify={setNotice} />}
     </>}
   </div>;
