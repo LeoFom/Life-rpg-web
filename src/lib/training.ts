@@ -1,11 +1,13 @@
 import { dailyRepeatXP, localDay, type DistanceUnit, type GameSettings, type GameState, type MassUnit, type RewardEvent } from "./game";
 
 export type Measure = "weightReps" | "bodyweightReps" | "addedReps" | "assistedReps" | "duration" | "cardio";
-export type Exercise = { id: string; title: string; measure: Measure; custom: boolean; archived: boolean; createdAt: string };
+export type ExerciseField = "weight" | "reps" | "duration" | "distance";
+export const exerciseFieldLabel: Record<ExerciseField, string> = { weight: "Вага", reps: "Повтори", duration: "Час", distance: "Відстань" };
+export type Exercise = { id: string; title: string; measure: Measure; fields?: ExerciseField[]; category?: string; custom: boolean; archived: boolean; createdAt: string };
 export type ProgramEntry = { id: string; exerciseId: string; plannedSets: number };
 export type TrainingProgram = { id: string; title: string; weekday: number | null; entries: ProgramEntry[]; archived: boolean; createdAt: string };
 export type TrainingSet = { id: string; planned: boolean; kind: "warmup" | "work"; completed: boolean; reps: number | null; weightKg: number | null; durationSec: number | null; distanceKm: number | null; comment: string };
-export type SessionEntry = { id: string; exerciseId: string; title: string; measure: Measure; plannedSets: number; sets: TrainingSet[] };
+export type SessionEntry = { id: string; exerciseId: string; title: string; measure: Measure; fields?: ExerciseField[]; category?: string; plannedSets: number; sets: TrainingSet[] };
 export type TrainingSession = { id: string; programId: string | null; linkedQuestId: string | null; title: string; status: "draft" | "active" | "completed" | "cancelled"; startedAt: string; completedAt: string | null; revision: number; correctedAt: string | null; entries: SessionEntry[] };
 
 const KG_IN_LB = 2.2046226218;
@@ -16,13 +18,13 @@ export function displayDistance(km: number, unit: DistanceUnit): number { return
 export function canonicalDistance(value: number, unit: DistanceUnit): number { return Number((unit === "mi" ? value / KM_IN_MI : value).toFixed(5)); }
 
 export const builtInExercises: Exercise[] = [
-  { id: "builtin:squat", title: "Присідання зі штангою", measure: "weightReps", custom: false, archived: false, createdAt: "" },
-  { id: "builtin:bench", title: "Жим лежачи", measure: "weightReps", custom: false, archived: false, createdAt: "" },
-  { id: "builtin:deadlift", title: "Станова тяга", measure: "weightReps", custom: false, archived: false, createdAt: "" },
-  { id: "builtin:pullup", title: "Підтягування", measure: "bodyweightReps", custom: false, archived: false, createdAt: "" },
-  { id: "builtin:pushup", title: "Відтискання", measure: "bodyweightReps", custom: false, archived: false, createdAt: "" },
-  { id: "builtin:plank", title: "Планка", measure: "duration", custom: false, archived: false, createdAt: "" },
-  { id: "builtin:run", title: "Біг", measure: "cardio", custom: false, archived: false, createdAt: "" },
+  { id: "builtin:squat", title: "Присідання зі штангою", category: "Ноги", measure: "weightReps", custom: false, archived: false, createdAt: "" },
+  { id: "builtin:bench", title: "Жим лежачи", category: "Груди", measure: "weightReps", custom: false, archived: false, createdAt: "" },
+  { id: "builtin:deadlift", title: "Станова тяга", category: "Спина", measure: "weightReps", custom: false, archived: false, createdAt: "" },
+  { id: "builtin:pullup", title: "Підтягування", category: "Спина", measure: "bodyweightReps", custom: false, archived: false, createdAt: "" },
+  { id: "builtin:pushup", title: "Відтискання", category: "Груди", measure: "bodyweightReps", custom: false, archived: false, createdAt: "" },
+  { id: "builtin:plank", title: "Планка", category: "Кор", measure: "duration", custom: false, archived: false, createdAt: "" },
+  { id: "builtin:run", title: "Біг", category: "Кардіо", measure: "cardio", custom: false, archived: false, createdAt: "" },
 ];
 
 export const measureLabel: Record<Measure, string> = {
@@ -31,34 +33,59 @@ export const measureLabel: Record<Measure, string> = {
   duration: "Тривалість", cardio: "Кардіо",
 };
 
+export function fieldsForMeasure(measure: Measure): ExerciseField[] {
+  if (measure === "weightReps" || measure === "addedReps" || measure === "assistedReps") return ["weight", "reps"];
+  if (measure === "bodyweightReps") return ["reps"];
+  return measure === "duration" ? ["duration"] : ["duration", "distance"];
+}
+export function measureForFields(fields: ExerciseField[]): Measure {
+  if (fields.includes("weight")) return "weightReps";
+  if (fields.includes("reps")) return "bodyweightReps";
+  return fields.includes("distance") ? "cardio" : "duration";
+}
+export function entryFields(entry: Pick<SessionEntry, "measure" | "fields">): ExerciseField[] {
+  return entry.fields ?? fieldsForMeasure(entry.measure);
+}
+export function entryLabel(entry: Pick<SessionEntry, "measure" | "fields">): string {
+  return entry.fields ? entry.fields.map((field) => exerciseFieldLabel[field]).join(" · ") : measureLabel[entry.measure];
+}
+
 export function allExercises(state: GameState): Exercise[] { return [...builtInExercises, ...state.exercises].filter((item) => !item.archived); }
 export function newTrainingSet(planned = false): TrainingSet {
   return { id: crypto.randomUUID(), planned, kind: "work", completed: false, reps: null, weightKg: null, durationSec: null, distanceKm: null, comment: "" };
 }
-export function validTrainingSet(set: TrainingSet, measure: Measure): boolean {
+export function validTrainingSet(set: TrainingSet, entry: Pick<SessionEntry, "measure" | "fields">): boolean {
   if (!set.completed) return false;
   const validReps = Number.isInteger(set.reps) && (set.reps ?? 0) > 0;
   const validWeight = set.weightKg !== null && Number.isFinite(set.weightKg) && set.weightKg >= 0;
   const validDuration = set.durationSec !== null && Number.isInteger(set.durationSec) && set.durationSec > 0;
   const validDistance = set.distanceKm !== null && Number.isFinite(set.distanceKm) && set.distanceKm > 0;
+  if (entry.fields) return entry.fields.length > 0 && entry.fields.every((field) => field === "weight" ? validWeight : field === "reps" ? validReps : field === "duration" ? validDuration : validDistance);
+  const measure = entry.measure;
   if (measure === "weightReps" || measure === "addedReps" || measure === "assistedReps") return validReps && validWeight;
   if (measure === "bodyweightReps") return validReps;
   if (measure === "duration") return validDuration;
   return validDuration || validDistance;
 }
 export function completedWorkSets(session: TrainingSession): number {
-  return session.entries.reduce((sum, entry) => sum + entry.sets.filter((set) => set.kind === "work" && validTrainingSet(set, entry.measure)).length, 0);
+  return session.entries.reduce((sum, entry) => sum + entry.sets.filter((set) => set.kind === "work" && validTrainingSet(set, entry)).length, 0);
 }
 export function plannedWorkSets(session: TrainingSession): number {
-  return session.entries.reduce((sum, entry) => sum + Math.min(entry.plannedSets, entry.sets.filter((set) => set.planned && set.kind === "work" && validTrainingSet(set, entry.measure)).length), 0);
+  return session.entries.reduce((sum, entry) => sum + Math.min(entry.plannedSets, entry.sets.filter((set) => set.planned && set.kind === "work" && validTrainingSet(set, entry)).length), 0);
 }
 export function personalRecord(state: GameState, exerciseId: string, units: GameSettings): { label: string; value: string } | null {
   const exercise = [...builtInExercises, ...state.exercises].find((item) => item.id === exerciseId);
-  if (!exercise || exercise.measure === "assistedReps") return null;
+  if (!exercise || (!exercise.fields && exercise.measure === "assistedReps")) return null;
   const sets = state.sessions.filter((session) => session.status === "completed")
-    .flatMap((session) => session.entries.filter((entry) => entry.exerciseId === exerciseId && entry.measure === exercise.measure))
-    .flatMap((entry) => entry.sets.filter((set) => set.kind === "work" && validTrainingSet(set, exercise.measure)));
+    .flatMap((session) => session.entries.filter((entry) => entry.exerciseId === exerciseId && entry.measure === exercise.measure && JSON.stringify(entry.fields ?? []) === JSON.stringify(exercise.fields ?? [])))
+    .flatMap((entry) => entry.sets.filter((set) => set.kind === "work" && validTrainingSet(set, entry)));
   if (!sets.length) return null;
+  if (exercise.fields) {
+    if (exercise.fields.includes("weight")) return { label: "Найбільша вага", value: `${displayMass(Math.max(...sets.map((set) => set.weightKg ?? 0)), units.massUnit)} ${units.massUnit}` };
+    if (exercise.fields.includes("reps")) return { label: "Найбільше повторів", value: `${Math.max(...sets.map((set) => set.reps ?? 0))}` };
+    if (exercise.fields.includes("distance")) return { label: "Найдовша дистанція", value: `${displayDistance(Math.max(...sets.map((set) => set.distanceKm ?? 0)), units.distanceUnit)} ${units.distanceUnit}` };
+    return { label: "Найдовший підхід", value: `${Math.max(...sets.map((set) => set.durationSec ?? 0))} с` };
+  }
   if (exercise.measure === "weightReps" || exercise.measure === "addedReps") return { label: "Найбільша вага в робочому підході", value: `${displayMass(Math.max(...sets.map((set) => set.weightKg ?? 0)), units.massUnit)} ${units.massUnit}` };
   if (exercise.measure === "bodyweightReps") return { label: "Найбільше повторів в одному підході", value: `${Math.max(...sets.map((set) => set.reps ?? 0))}` };
   if (exercise.measure === "duration") return { label: "Найдовший робочий підхід", value: `${Math.max(...sets.map((set) => set.durationSec ?? 0))} с` };
@@ -76,7 +103,7 @@ export function startTraining(state: GameState, programId: string | null): GameS
     status: "draft", startedAt: new Date().toISOString(), completedAt: null, revision: 0, correctedAt: null,
     entries: (program?.entries ?? []).flatMap((item) => {
       const exercise = exercises.find((candidate) => candidate.id === item.exerciseId);
-      return exercise ? [{ id: crypto.randomUUID(), exerciseId: exercise.id, title: exercise.title, measure: exercise.measure, plannedSets: item.plannedSets, sets: Array.from({ length: item.plannedSets }, () => newTrainingSet(true)) }] : [];
+      return exercise ? [{ id: crypto.randomUUID(), exerciseId: exercise.id, title: exercise.title, measure: exercise.measure, fields: exercise.fields, category: exercise.category, plannedSets: item.plannedSets, sets: Array.from({ length: item.plannedSets }, () => newTrainingSet(true)) }] : [];
     }),
   };
   return { ...state, sessions: [...state.sessions, session] };
@@ -108,7 +135,7 @@ export function correctTraining(state: GameState, draft: TrainingSession): GameS
     const edited = draft.entries[index];
     const plannedIds = new Set(entry.sets.filter((set) => set.planned).map((set) => set.id));
     const editedIds = edited?.sets.map((set) => set.id) ?? [];
-    return edited && entry.id === edited.id && entry.exerciseId === edited.exerciseId && entry.measure === edited.measure && entry.plannedSets === edited.plannedSets
+    return edited && entry.id === edited.id && entry.exerciseId === edited.exerciseId && entry.measure === edited.measure && JSON.stringify(entry.fields ?? []) === JSON.stringify(edited.fields ?? []) && entry.plannedSets === edited.plannedSets
       && new Set(editedIds).size === editedIds.length
       && [...plannedIds].every((id) => edited.sets.some((set) => set.id === id && set.planned))
       && edited.sets.every((set) => !set.planned || plannedIds.has(set.id));

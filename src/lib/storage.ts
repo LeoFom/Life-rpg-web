@@ -42,19 +42,20 @@ export function parseGame(raw: string): GameState {
     throw new Error("У файлі пошкоджено дані навичок.");
   }
   const measure = (value: unknown) => ["weightReps", "bodyweightReps", "addedReps", "assistedReps", "duration", "cardio"].includes(String(value));
+  const exerciseFields = (value: unknown) => Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((field) => typeof field === "string" && ["weight", "reps", "duration", "distance"].includes(field));
   const setValid = (item: RecordValue) => isString(item.id) && typeof item.planned === "boolean" && ["warmup", "work"].includes(String(item.kind)) && typeof item.completed === "boolean"
     && (item.reps === null || (Number.isInteger(item.reps) && Number(item.reps) >= 0))
     && (item.durationSec === null || (Number.isInteger(item.durationSec) && Number(item.durationSec) >= 0))
     && [item.weightKg, item.distanceKm].every((value) => value === null || (isNumber(value) && value >= 0)) && isString(item.comment);
   if (data.version >= 4 && (
-    !isList(data.exercises, (item) => isString(item.id) && isString(item.title) && measure(item.measure) && typeof item.archived === "boolean") ||
+    !isList(data.exercises, (item) => isString(item.id) && isString(item.title) && measure(item.measure) && (item.fields === undefined || exerciseFields(item.fields)) && (item.category === undefined || isString(item.category)) && typeof item.archived === "boolean") ||
     !isList(data.programs, (item) => isString(item.id) && isString(item.title) && typeof item.archived === "boolean"
       && (item.weekday === null || (Number.isInteger(item.weekday) && Number(item.weekday) >= 0 && Number(item.weekday) <= 6))
       && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 1 && Number(entry.plannedSets) <= 20)) ||
     !isList(data.sessions, (item) => isString(item.id) && isString(item.title) && ["draft", "active", "completed", "cancelled"].includes(String(item.status))
       && (data.version === 4 || item.linkedQuestId === null || isString(item.linkedQuestId))
       && (version < 6 || (Number.isInteger(item.revision) && Number(item.revision) >= 0 && (item.correctedAt === null || isString(item.correctedAt))))
-      && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && isString(entry.title) && measure(entry.measure)
+      && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && isString(entry.title) && measure(entry.measure) && (entry.fields === undefined || exerciseFields(entry.fields)) && (entry.category === undefined || isString(entry.category))
         && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 0 && isList(entry.sets, setValid)))
   )) throw new Error("У файлі пошкоджено дані тренувань.");
   if (data.version >= 5 && (!isRecord(data.settings) || !["kg", "lb"].includes(String(data.settings.massUnit)) || !["km", "mi"].includes(String(data.settings.distanceUnit)))) {
