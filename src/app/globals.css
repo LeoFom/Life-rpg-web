@@ -46,7 +46,7 @@ button:disabled { cursor: not-allowed; }
 }
 .progress-track { background: #30363d; }
 .progress-fill { background: var(--accent); }
-.field { width: 100%; min-height: 48px; border: 1px solid #46515b; border-radius: 12px; background: var(--surface-raised); color: var(--text); padding: 11px 14px; outline: none; }
+.field { display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 48px; border: 1px solid #46515b; border-radius: 12px; background: var(--surface-raised); color: var(--text); padding: 11px 14px; font-size: 16px; outline: none; }
 .field:focus { border-color: var(--blue); box-shadow: 0 0 0 2px #68a9f533; }
 .field::placeholder { color: var(--muted); }
 .card { border-radius: 16px; background: var(--surface); }

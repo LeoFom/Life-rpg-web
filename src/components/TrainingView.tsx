@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { localDay, todayQuests, type GameSettings, type GameState } from "@/lib/game";
 import { periodFor, periodStats } from "@/lib/analytics";
 import { getGameSnapshot } from "@/lib/gameStore";
@@ -53,6 +53,17 @@ function SessionEditor({ game, session, update, notify }: { game: GameState; ses
   const linkableQuests = todayQuests(game).filter((item) => !item.quest.completedAt || item.quest.id === session.linkedQuestId);
   const [chosen, setChosen] = useState(exercises[0]?.id ?? "");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  useEffect(() => {
+    const started = new Date(session.startedAt).getTime();
+    const tick = () => setElapsedSeconds(Number.isFinite(started) ? Math.max(0, Math.floor((Date.now() - started) / 1000)) : 0);
+    tick();
+    const interval = window.setInterval(tick, 1_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(interval); document.removeEventListener("visibilitychange", tick); };
+  }, [session.startedAt]);
+  const elapsed = [Math.floor(elapsedSeconds / 3600), Math.floor(elapsedSeconds / 60) % 60, elapsedSeconds % 60]
+    .map((part) => String(part).padStart(2, "0")).join(":");
   const changeEntry = (entryId: string, transform: (entry: SessionEntry) => SessionEntry) => update((state) => ({ ...state, sessions: state.sessions.map((item) => item.id === session.id ? { ...item, status: "active", entries: item.entries.map((entry) => entry.id === entryId ? transform(entry) : entry) } : item) }));
   const finish = () => {
     if (!completedWorkSets(session)) { notify("Заверши хоча б один робочий підхід із фактичними даними."); return; }
@@ -64,8 +75,8 @@ function SessionEditor({ game, session, update, notify }: { game: GameState; ses
       notify((awarded < base ? `Тренування завершено. +${awarded} EXP: денний ліміт 200 EXP зменшив нагороду.` : `Тренування завершено. +${awarded} EXP нараховано один раз.`) + questMessage);
     }
   };
-  return <div className="space-y-5">
-    <div className="card p-4"><p className="text-sm text-muted">Активна сесія · автоматично зберігається</p><h2 className="mt-1 text-xl font-bold">{session.title}</h2><p className="mt-2 text-sm text-muted">Виконано робочих підходів: {completedWorkSets(session)}. За планом: {plannedWorkSets(session)}.</p></div>
+  return <div className="space-y-4">
+    <div className="sticky top-[calc(8px+env(safe-area-inset-top))] z-10 rounded-2xl border border-line bg-surface p-3 shadow-lg"><div className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-xs text-muted">Тренування триває</p><h2 className="truncate font-semibold">{session.title}</h2></div><div className="shrink-0 text-right"><p className="text-xs text-muted">Минуло часу</p><time role="timer" aria-live="off" aria-label={`Минуло ${elapsed}`} className="block text-[24px] font-bold leading-tight tabular-nums tracking-tight text-mint">{elapsed}</time></div></div><p className="mt-1 text-xs text-muted">Підходів: {completedWorkSets(session)} із {plannedWorkSets(session)} за планом · зберігається автоматично</p></div>
     <label className="card block p-4 text-sm text-muted">Пов’язаний квест · необов’язково<select className="field mt-2" value={session.linkedQuestId ?? ""} onChange={(event) => update((state) => ({ ...state, sessions: state.sessions.map((item) => item.id === session.id ? { ...item, linkedQuestId: event.target.value || null } : item) }))}><option value="">Без квесту</option>{linkableQuests.map((item) => <option key={item.quest.id} value={item.quest.id}>{item.quest.title}{item.quest.completedAt ? " · вже виконано" : ""}</option>)}</select><span className="mt-2 block text-xs">При завершенні тренування квест закриється без окремого EXP.</span></label>
     {session.entries.map((entry) => <section key={entry.id} className="card space-y-3 p-4"><div><h3 className="text-lg font-bold">{entry.title}</h3><p className="text-sm text-muted">{measureLabel[entry.measure]} · {entry.plannedSets ? `${entry.plannedSets} заплановано` : "Без плану"}</p></div>
       {entry.sets.map((set, index) => <SetRow key={set.id} entry={entry} set={set} index={index} units={game.settings} notify={notify} change={(patch) => changeEntry(entry.id, (current) => ({ ...current, sets: current.sets.map((item) => item.id === set.id ? { ...item, ...patch } : item) }))} remove={() => changeEntry(entry.id, (current) => ({ ...current, sets: current.sets.filter((item) => item.id !== set.id) }))} />)}
@@ -181,7 +192,7 @@ export function TrainingView({ game, update }: { game: GameState; update: Update
     const exercise: Exercise = { id: crypto.randomUUID(), title: customName.trim(), measure: customMeasure, custom: true, archived: false, createdAt: new Date().toISOString() };
     if (update((state) => ({ ...state, exercises: [...state.exercises, exercise] }))) { setCustomName(""); setNotice("Вправу додано."); }
   };
-  return <div className="space-y-5">
+  return <div className="space-y-4">
     {notice && <div role="status" className="rounded-xl border border-mint bg-[#1c3b32] p-3 text-sm text-mint">{notice}</div>}
     {active ? <SessionEditor game={game} session={active} update={update} notify={setNotice} /> : <>
       <div className="grid grid-cols-3 gap-2" aria-label="За цей тиждень"><div className="card px-2 py-3 text-center"><strong className="block text-2xl tabular-nums">{weeklySessions.length}</strong><span className="mt-1 block text-xs text-muted">Тренувань</span></div><div className="card px-2 py-3 text-center"><strong className="block text-2xl tabular-nums">{weeklyMinutes} хв</strong><span className="mt-1 block text-xs text-muted">Час</span></div><div className="card px-2 py-3 text-center"><strong className="block text-2xl tabular-nums text-mint">{weeklyXP}</strong><span className="mt-1 block text-xs text-muted">EXP</span></div></div>
