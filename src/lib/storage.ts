@@ -51,7 +51,11 @@ export function parseGame(raw: string): GameState {
     !isList(data.exercises, (item) => isString(item.id) && isString(item.title) && measure(item.measure) && (item.fields === undefined || exerciseFields(item.fields)) && (item.category === undefined || isString(item.category)) && typeof item.archived === "boolean") ||
     !isList(data.programs, (item) => isString(item.id) && isString(item.title) && typeof item.archived === "boolean"
       && (item.weekday === null || (Number.isInteger(item.weekday) && Number(item.weekday) >= 0 && Number(item.weekday) <= 6))
-      && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 1 && Number(entry.plannedSets) <= 20)) ||
+      && isList(item.entries, (entry) => isString(entry.id) && isString(entry.exerciseId) && Number.isInteger(entry.plannedSets) && Number(entry.plannedSets) >= 1 && Number(entry.plannedSets) <= 20
+        && (entry.targetWeightKg === undefined || entry.targetWeightKg === null || (isNumber(entry.targetWeightKg) && entry.targetWeightKg >= 0))
+        && (entry.targetReps === undefined || entry.targetReps === null || (Number.isInteger(entry.targetReps) && Number(entry.targetReps) > 0))
+        && (entry.targetDurationSec === undefined || entry.targetDurationSec === null || (Number.isInteger(entry.targetDurationSec) && Number(entry.targetDurationSec) > 0))
+        && (entry.targetDistanceKm === undefined || entry.targetDistanceKm === null || (isNumber(entry.targetDistanceKm) && entry.targetDistanceKm > 0)))) ||
     !isList(data.sessions, (item) => isString(item.id) && isString(item.title) && ["draft", "active", "completed", "cancelled"].includes(String(item.status))
       && (data.version === 4 || item.linkedQuestId === null || isString(item.linkedQuestId))
       && (version < 6 || (Number.isInteger(item.revision) && Number(item.revision) >= 0 && (item.correctedAt === null || isString(item.correctedAt))))

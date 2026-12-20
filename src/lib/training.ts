@@ -4,7 +4,7 @@ export type Measure = "weightReps" | "bodyweightReps" | "addedReps" | "assistedR
 export type ExerciseField = "weight" | "reps" | "duration" | "distance";
 export const exerciseFieldLabel: Record<ExerciseField, string> = { weight: "Вага", reps: "Повтори", duration: "Час", distance: "Відстань" };
 export type Exercise = { id: string; title: string; measure: Measure; fields?: ExerciseField[]; category?: string; custom: boolean; archived: boolean; createdAt: string };
-export type ProgramEntry = { id: string; exerciseId: string; plannedSets: number };
+export type ProgramEntry = { id: string; exerciseId: string; plannedSets: number; targetWeightKg?: number | null; targetReps?: number | null; targetDurationSec?: number | null; targetDistanceKm?: number | null };
 export type TrainingProgram = { id: string; title: string; weekday: number | null; entries: ProgramEntry[]; archived: boolean; createdAt: string };
 export type TrainingSet = { id: string; planned: boolean; kind: "warmup" | "work"; completed: boolean; reps: number | null; weightKg: number | null; durationSec: number | null; distanceKm: number | null; comment: string };
 export type SessionEntry = { id: string; exerciseId: string; title: string; measure: Measure; fields?: ExerciseField[]; category?: string; plannedSets: number; sets: TrainingSet[] };
@@ -53,6 +53,10 @@ export function entryLabel(entry: Pick<SessionEntry, "measure" | "fields">): str
 export function allExercises(state: GameState): Exercise[] { return [...builtInExercises, ...state.exercises].filter((item) => !item.archived); }
 export function newTrainingSet(planned = false): TrainingSet {
   return { id: crypto.randomUUID(), planned, kind: "work", completed: false, reps: null, weightKg: null, durationSec: null, distanceKm: null, comment: "" };
+}
+export function plannedTrainingSet(entry: ProgramEntry, exercise: Exercise): TrainingSet {
+  const fields = entryFields(exercise);
+  return { ...newTrainingSet(true), weightKg: fields.includes("weight") ? entry.targetWeightKg ?? null : null, reps: fields.includes("reps") ? entry.targetReps ?? null : null, durationSec: fields.includes("duration") ? entry.targetDurationSec ?? null : null, distanceKm: fields.includes("distance") ? entry.targetDistanceKm ?? null : null };
 }
 export function validTrainingSet(set: TrainingSet, entry: Pick<SessionEntry, "measure" | "fields">): boolean {
   if (!set.completed) return false;
@@ -103,7 +107,7 @@ export function startTraining(state: GameState, programId: string | null): GameS
     status: "draft", startedAt: new Date().toISOString(), completedAt: null, revision: 0, correctedAt: null,
     entries: (program?.entries ?? []).flatMap((item) => {
       const exercise = exercises.find((candidate) => candidate.id === item.exerciseId);
-      return exercise ? [{ id: crypto.randomUUID(), exerciseId: exercise.id, title: exercise.title, measure: exercise.measure, fields: exercise.fields, category: exercise.category, plannedSets: item.plannedSets, sets: Array.from({ length: item.plannedSets }, () => newTrainingSet(true)) }] : [];
+      return exercise ? [{ id: crypto.randomUUID(), exerciseId: exercise.id, title: exercise.title, measure: exercise.measure, fields: exercise.fields, category: exercise.category, plannedSets: item.plannedSets, sets: Array.from({ length: item.plannedSets }, () => plannedTrainingSet(item, exercise)) }] : [];
     }),
   };
   return { ...state, sessions: [...state.sessions, session] };
